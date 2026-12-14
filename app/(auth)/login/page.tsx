@@ -23,6 +23,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="page no-nav" style={{ paddingTop: 48 }}>
       <div className="stack" style={{ alignItems: "center", textAlign: "center", gap: 8 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icon.svg" alt="" width={88} height={88} />
         <h1>黑皮羽球</h1>
         <p className="muted">開團、報名、排點，一次搞定</p>

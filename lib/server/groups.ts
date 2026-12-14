@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { fixedMembers, groupCreationCodes, groupMembers, groups, registrations, schedules, sessions, venues } from "@/db/schema";
+import { fixedMembers, groupCreationCodes, groupMembers, groups, registrations, sessions, venues } from "@/db/schema";
 import { FormError, bool, int, oneOf, str } from "@/lib/form";
 import { isValidLevel } from "@/lib/level";
 import { parseTime } from "@/lib/time";

@@ -62,3 +62,9 @@ export function isSameTaipeiDay(a: Date, b: Date): boolean {
   const y = taipeiParts(b);
   return x.year === y.year && x.month === y.month && x.day === y.day;
 }
+
+/** YYYY-MM-DD（台北日期），給 <input type="date"> 用 */
+export function taipeiDateString(d: Date): string {
+  const p = taipeiParts(d);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
