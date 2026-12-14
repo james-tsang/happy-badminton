@@ -1,0 +1,27 @@
+import type { Metadata, Viewport } from "next";
+import { Noto_Sans_TC } from "next/font/google";
+import "./globals.css";
+
+const noto = Noto_Sans_TC({ weight: ["400", "500", "700", "900"], subsets: ["latin"], variable: "--font-noto", display: "swap" });
+
+export const metadata: Metadata = {
+  title: { default: "黑皮羽球", template: "%s｜黑皮羽球" },
+  description: "羽球團報名與排點",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "黑皮羽球", statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#FFF6EA",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="zh-Hant" className={noto.variable}>
+      <body>{children}</body>
+    </html>
+  );
+}

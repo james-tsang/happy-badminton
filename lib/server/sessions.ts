@@ -1,0 +1,167 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { db, type Tx } from "@/db";
+import { fixedMembers, groups, registrations, schedules, sessions, type Schedule } from "@/db/schema";
+import { cancelDeadlineAt, registrationOpensAt, sessionFollowsSchedule, upcomingOccurrences } from "@/lib/schedule";
+import { fixedMemberSeats, placement, type Reg } from "@/lib/registration";
+import { fromTaipei, taipeiParts } from "@/lib/time";
+
+function snapshot(s: Schedule, startsAt: Date) {
+  return {
+    venueId: s.venueId,
+    courts: s.courts,
+    capacity: s.capacity,
+    registrationOpensAt: registrationOpensAt(startsAt, s.openWeekday, s.openTime),
+    batchOffsets: s.batchOffsets,
+    cancelDeadlineAt: cancelDeadlineAt(startsAt, s.cancelDeadlineHours),
+    waitlistMode: s.waitlistMode,
+    feeType: s.feeType,
+    feeAmount: s.feeAmount,
+    feeMale: s.feeMale,
+    feeFemale: s.feeFemale,
+    feeNote: s.feeNote,
+    levelMin: s.levelMin,
+    levelMax: s.levelMax,
+  };
+}
+
+export function newBoardToken() {
+  return randomBytes(18).toString("base64url");
+}
+
+/** 依固定時段產生未來 4 週的場次，並讓固定成員佔位 */
+export async function ensureSessions(opts: { groupId?: string; scheduleId?: string; now?: Date } = {}) {
+  const now = opts.now ?? new Date();
+  const conds = [eq(schedules.active, true), isNull(groups.dissolvedAt)];
+  if (opts.groupId) conds.push(eq(schedules.groupId, opts.groupId));
+  if (opts.scheduleId) conds.push(eq(schedules.id, opts.scheduleId));
+  const rows = await db
+    .select({ schedule: schedules })
+    .from(schedules)
+    .innerJoin(groups, eq(groups.id, schedules.groupId))
+    .where(and(...conds));
+
+  for (const { schedule } of rows) {
+    for (const occ of upcomingOccurrences(schedule, now)) {
+      const [created] = await db
+        .insert(sessions)
+        .values({
+          groupId: schedule.groupId,
+          scheduleId: schedule.id,
+          startsAt: occ.startsAt,
+          endsAt: occ.endsAt,
+          boardToken: newBoardToken(),
+          ...snapshot(schedule, occ.startsAt),
+        })
+        .onConflictDoNothing({ target: [sessions.scheduleId, sessions.startsAt] })
+        .returning({ id: sessions.id });
+      if (created) await db.transaction((tx) => seatFixedMembers(tx, created.id));
+    }
+  }
+}
+
+/** 固定成員自動佔用正取名額（已經有報名紀錄的不重複產生，例如已請假） */
+export async function seatFixedMembers(tx: Tx, sessionId: string) {
+  const [session] = await tx.select().from(sessions).where(eq(sessions.id, sessionId)).for("update");
+  if (!session?.scheduleId || session.status !== "scheduled") return;
+  const fixed = await tx.select({ userId: fixedMembers.userId }).from(fixedMembers).where(eq(fixedMembers.scheduleId, session.scheduleId));
+  const regs = (await tx.select().from(registrations).where(eq(registrations.sessionId, sessionId))) as Reg[];
+  for (const userId of fixedMemberSeats(
+    fixed.map((f) => f.userId),
+    regs,
+  )) {
+    const status = placement(regs, session.capacity);
+    const [row] = await tx
+      .insert(registrations)
+      .values({ sessionId, userId, status, isFixed: true, queuedAt: session.createdAt })
+      .returning();
+    regs.push(row as Reg);
+  }
+}
+
+/** 修改固定時段後，同步尚未開放報名、也沒單獨調整過的場次 */
+export async function syncScheduleToSessions(scheduleId: string, now = new Date()) {
+  const schedule = await db.query.schedules.findFirst({ where: eq(schedules.id, scheduleId) });
+  if (!schedule) return;
+  const future = await db
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.scheduleId, scheduleId), gt(sessions.startsAt, now), eq(sessions.status, "scheduled")));
+  const stale: string[] = [];
+  for (const s of future) {
+    if (!sessionFollowsSchedule(s, now)) continue;
+    const day = taipeiParts(s.startsAt);
+    // 停用或改了星期：舊場次移除，下面重新產生
+    if (!schedule.active || day.weekday !== schedule.weekday) {
+      stale.push(s.id);
+      continue;
+    }
+    const [occ] = upcomingOccurrences(schedule, fromTaipei(day.year, day.month, day.day), 1);
+    await db
+      .update(sessions)
+      .set({ ...snapshot(schedule, occ.startsAt), startsAt: occ.startsAt, endsAt: occ.endsAt })
+      .where(eq(sessions.id, s.id));
+  }
+  if (stale.length) {
+    // 尚未開放報名的場次只會有固定成員的佔位，可以安全刪除
+    await db.delete(sessions).where(inArray(sessions.id, stale));
+  }
+  if (schedule.active) await ensureSessions({ scheduleId, now });
+}
+
+/** 加開一場（不屬於任何固定時段） */
+export async function createExtraSession(input: {
+  groupId: string;
+  venueId: string;
+  startsAt: Date;
+  endsAt: Date;
+  courts: number;
+  capacity: number;
+  feeType: "flat" | "by_sex" | "split" | "other";
+  feeAmount: number | null;
+  feeMale: number | null;
+  feeFemale: number | null;
+  feeNote: string | null;
+  cancelDeadlineHours: number | null;
+  levelMin: number | null;
+  levelMax: number | null;
+}) {
+  const [row] = await db
+    .insert(sessions)
+    .values({
+      groupId: input.groupId,
+      venueId: input.venueId,
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      courts: input.courts,
+      capacity: input.capacity,
+      cancelDeadlineAt: cancelDeadlineAt(input.startsAt, input.cancelDeadlineHours),
+      feeType: input.feeType,
+      feeAmount: input.feeAmount,
+      feeMale: input.feeMale,
+      feeFemale: input.feeFemale,
+      feeNote: input.feeNote,
+      levelMin: input.levelMin,
+      levelMax: input.levelMax,
+      boardToken: newBoardToken(),
+      customized: true,
+    })
+    .returning();
+  return row;
+}
+
+/** 場次結束後：刪除未開打的預排比賽，標記已結束 */
+export async function finalizeEndedSessions(now = new Date()) {
+  const ended = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(sql`${sessions.endsAt} < ${now}`, isNull(sessions.finalizedAt), eq(sessions.status, "scheduled")));
+  for (const s of ended) {
+    await db.execute(sql`delete from matches where session_id = ${s.id} and status = 'planned'`);
+    // 還在場上的比賽視為結束（沒有比分，不影響場數以外的統計）
+    await db.execute(sql`update matches set status = 'finished', ended_at = coalesce(ended_at, now()) where session_id = ${s.id} and status = 'playing'`);
+    await db.update(sessions).set({ status: "finished", finalizedAt: now }).where(eq(sessions.id, s.id));
+  }
+  return ended.length;
+}
