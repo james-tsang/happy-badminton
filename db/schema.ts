@@ -32,7 +32,8 @@ export const groupVisibilityEnum = pgEnum("group_visibility", ["public", "privat
 export const memberRoleEnum = pgEnum("member_role", ["owner", "staff", "member", "external"]);
 export const billingEnum = pgEnum("billing_mode", ["per_session", "none"]);
 export const waitlistModeEnum = pgEnum("waitlist_mode", ["auto", "manual"]);
-export const feeTypeEnum = pgEnum("fee_type", ["flat", "by_sex", "split", "other"]);
+// flat 臨打價、by_sex 男女不同價、split 場地加球錢均分、court_own_shuttle 場地費＋自備球、other 其他
+export const feeTypeEnum = pgEnum("fee_type", ["flat", "by_sex", "split", "court_own_shuttle", "other"]);
 export const sessionStatusEnum = pgEnum("session_status", ["scheduled", "cancelled", "finished"]);
 export const registrationStatusEnum = pgEnum("registration_status", [
   "confirmed", // 正取
@@ -59,6 +60,7 @@ export const users = pgTable("users", {
   personalCode: text("personal_code").notNull().unique(),
   avatarUrl: text("avatar_url"),
   realName: text("real_name"),
+  realNameVisibility: visibilityEnum("real_name_visibility").notNull().default("group_staff"),
   phone: text("phone"),
   email: text("email"),
   birthday: date("birthday"),
@@ -187,6 +189,10 @@ export const schedules = pgTable(
     feeAmount: integer("fee_amount"),
     feeMale: integer("fee_male"),
     feeFemale: integer("fee_female"),
+    feeCourt: integer("fee_court"), // 均分：場地費總額；自備球：每人場地費
+    feeShuttle: integer("fee_shuttle"), // 均分：球費總額
+    shuttleCount: smallint("shuttle_count"), // 自備球：每人帶幾顆
+    shuttleGrade: text("shuttle_grade"), // 自備球：球的等級，團主自由填
     feeNote: text("fee_note"),
     levelMin: smallint("level_min"),
     levelMax: smallint("level_max"),
@@ -230,6 +236,10 @@ export const sessions = pgTable(
     feeAmount: integer("fee_amount"),
     feeMale: integer("fee_male"),
     feeFemale: integer("fee_female"),
+    feeCourt: integer("fee_court"), // 均分：場地費總額；自備球：每人場地費
+    feeShuttle: integer("fee_shuttle"), // 均分：球費總額
+    shuttleCount: smallint("shuttle_count"), // 自備球：每人帶幾顆
+    shuttleGrade: text("shuttle_grade"), // 自備球：球的等級，團主自由填
     feeNote: text("fee_note"),
     levelMin: smallint("level_min"),
     levelMax: smallint("level_max"),

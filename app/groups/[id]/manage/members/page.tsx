@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, eq, ilike, or } from "drizzle-orm";
+import { and, asc, eq, ilike, ne, or } from "drizzle-orm";
 import ActionForm from "@/components/ActionForm";
 import Avatar from "@/components/Avatar";
 import LevelSelect from "@/components/LevelSelect";
@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { fixedMembers, groupMembers, schedules, users } from "@/db/schema";
 import { effectiveLevel } from "@/lib/level";
 import { STAFF_PERMISSIONS, can } from "@/lib/permissions";
+import { canSee } from "@/lib/privacy";
 import { WEEKDAYS } from "@/lib/time";
 import { setFixedMember, setMemberBilling, setMemberLevel, setMemberRole } from "@/app/groups/actions";
 import { requireManage } from "../guard";
@@ -40,7 +41,8 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
     .where(
       and(
         eq(groupMembers.groupId, id),
-        q ? or(ilike(users.nickname, `%${q}%`), ilike(users.realName, `%${q}%`)) : undefined,
+        // 真實姓名設為不公開的人，不能用姓名搜到
+        q ? or(ilike(users.nickname, `%${q}%`), and(ilike(users.realName, `%${q}%`), ne(users.realNameVisibility, "private"))) : undefined,
       ),
     )
     .orderBy(asc(groupMembers.role), asc(users.nickname));
@@ -74,7 +76,7 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700 }}>
                     {u.deletedAt ? "已刪除的使用者" : u.nickname}
-                    {u.realName && <span className="muted small">（{u.realName}）</span>}
+                    {u.realName && canSee(u.realNameVisibility, "group_staff") && <span className="muted small">（{u.realName}）</span>}
                   </div>
                   <div className="row small muted">
                     <span>{level ? `${level} 級` : "未填等級"}</span>

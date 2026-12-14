@@ -2,7 +2,7 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { oauthProviders } from "@/auth";
 import ActionForm from "@/components/ActionForm";
-import Avatar from "@/components/Avatar";
+import AvatarPicker from "@/components/AvatarPicker";
 import Bell from "@/components/Bell";
 import LevelGuide from "@/components/LevelGuide";
 import LevelSelect from "@/components/LevelSelect";
@@ -54,8 +54,10 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
       )}
 
       <section className="card accent">
+        <div className="row" style={{ gap: 12 }}>
+          <AvatarPicker name={me.nickname} url={me.avatarUrl} />
+        </div>
         <div className="row">
-          <Avatar name={me.nickname} url={me.avatarUrl} size={56} />
           <div>
             <h2>{me.nickname ?? "（未填暱稱）"}</h2>
             <p className="small">
@@ -99,13 +101,14 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
           <summary>更多資料（選填）</summary>
           <div className="stack">
             <label className="field">
-              <span>頭像網址</span>
-              <input className="input" name="avatarUrl" type="url" defaultValue={me.avatarUrl ?? ""} />
+              <span>真實姓名</span>
+              <input className="input" name="realName" defaultValue={me.realName ?? ""} />
             </label>
             <label className="field">
-              <span>真實姓名</span>
-              <span className="hint">只有所屬團的團主與幹部看得到</span>
-              <input className="input" name="realName" defaultValue={me.realName ?? ""} />
+              <span className="small">真實姓名給誰看</span>
+              <select className="input" name="realNameVisibility" defaultValue={me.realNameVisibility}>
+                {VIS_OPTIONS}
+              </select>
             </label>
             <label className="field">
               <span>手機</span>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { canSee } from "@/lib/privacy";
 import { collectionList, paymentHistory, userNames } from "@/lib/server/payments";
 import { formatClock, formatDate, formatDateTime } from "@/lib/time";
 import { requireManage } from "../../guard";
@@ -18,7 +19,7 @@ export default async function SessionPaymentsPage({ params }: { params: Promise<
   const names = await userNames(history.map((h) => h.paymentUserId).filter((x): x is string => Boolean(x)));
   const rows = data.list.map((r) => ({
     userId: r.userId!,
-    name: r.deletedAt ? "已刪除的使用者" : `${r.nickname ?? "?"}${r.realName ? `（${r.realName}）` : ""}`,
+    name: r.deletedAt ? "已刪除的使用者" : `${r.nickname ?? "?"}${r.realName && canSee(r.realNameVisibility, "group_staff") ? `（${r.realName}）` : ""}`,
     due: r.due,
     status: r.status,
     method: r.method,

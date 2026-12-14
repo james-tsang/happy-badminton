@@ -14,6 +14,7 @@ import { NOTIFICATION_TYPES, PHASE1_LINE_TYPES } from "@/lib/notify";
 import { CODE_ALPHABET } from "@/lib/personal-code";
 import { LINK_COOKIE, signLink } from "@/lib/server/accounts";
 import { actor } from "@/lib/server/current-user";
+import { removeAvatars, uploadAvatar } from "@/lib/server/storage";
 
 type State = { error?: string; ok?: string } | null | undefined;
 const VIS = ["private", "group_staff", "public"] as const;
@@ -35,6 +36,7 @@ export async function saveProfile(_: State, fd: FormData): Promise<State> {
         selfLevel,
         sex,
         realName: str(fd, "realName"),
+        realNameVisibility: oneOf(fd, "realNameVisibility", VIS, "group_staff"),
         phone: str(fd, "phone"),
         birthday,
         birthdayVisibility: oneOf(fd, "birthdayVisibility", VIS, "private"),
@@ -42,7 +44,6 @@ export async function saveProfile(_: State, fd: FormData): Promise<State> {
         yearsPlaying: int(fd, "yearsPlaying"),
         positions: str(fd, "positions"),
         homeArea: str(fd, "homeArea"),
-        avatarUrl: str(fd, "avatarUrl"),
       })
       .where(eq(users.id, me.id));
     revalidatePath("/me");
@@ -50,6 +51,27 @@ export async function saveProfile(_: State, fd: FormData): Promise<State> {
   } catch (e) {
     return { error: errorMessage(e) };
   }
+}
+
+export async function uploadAvatarAction(fd: FormData): Promise<{ error?: string; url?: string }> {
+  try {
+    const me = await actor();
+    const file = fd.get("avatar");
+    if (!(file instanceof File)) throw new FormError("沒有收到圖片");
+    const url = await uploadAvatar(me.id, file);
+    await db.update(users).set({ avatarUrl: url }).where(eq(users.id, me.id));
+    revalidatePath("/", "layout");
+    return { url };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+export async function removeAvatarAction() {
+  const me = await actor();
+  await removeAvatars(me.id);
+  await db.update(users).set({ avatarUrl: null }).where(eq(users.id, me.id));
+  revalidatePath("/", "layout");
 }
 
 /** 綁定其他登入方式：設定短期 cookie 後走 OAuth，回來時綁到目前帳號 */

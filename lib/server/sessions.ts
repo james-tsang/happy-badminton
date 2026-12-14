@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { fixedMembers, groups, registrations, schedules, sessions, type Schedule } from "@/db/schema";
-import { cancelDeadlineAt, registrationOpensAt, sessionFollowsSchedule, upcomingOccurrences } from "@/lib/schedule";
+import { cancelDeadlineAt, normalizeFee, registrationOpensAt, sessionFollowsSchedule, upcomingOccurrences, type Fee } from "@/lib/schedule";
 import { fixedMemberSeats, placement, type Reg } from "@/lib/registration";
 import { fromTaipei, taipeiParts } from "@/lib/time";
 
@@ -16,11 +16,8 @@ function snapshot(s: Schedule, startsAt: Date) {
     batchOffsets: s.batchOffsets,
     cancelDeadlineAt: cancelDeadlineAt(startsAt, s.cancelDeadlineHours),
     waitlistMode: s.waitlistMode,
-    feeType: s.feeType,
-    feeAmount: s.feeAmount,
-    feeMale: s.feeMale,
-    feeFemale: s.feeFemale,
-    feeNote: s.feeNote,
+    // 每一場的費用在產生時記下，之後改固定時段的費用不影響這一場
+    ...normalizeFee(s),
     levelMin: s.levelMin,
     levelMax: s.levelMax,
   };
@@ -111,18 +108,13 @@ export async function syncScheduleToSessions(scheduleId: string, now = new Date(
 }
 
 /** 加開一場（不屬於任何固定時段） */
-export async function createExtraSession(input: {
+export async function createExtraSession(input: Fee & {
   groupId: string;
   venueId: string;
   startsAt: Date;
   endsAt: Date;
   courts: number;
   capacity: number;
-  feeType: "flat" | "by_sex" | "split" | "other";
-  feeAmount: number | null;
-  feeMale: number | null;
-  feeFemale: number | null;
-  feeNote: string | null;
   cancelDeadlineHours: number | null;
   levelMin: number | null;
   levelMax: number | null;
@@ -138,11 +130,7 @@ export async function createExtraSession(input: {
       courts: input.courts,
       capacity: input.capacity,
       cancelDeadlineAt: cancelDeadlineAt(input.startsAt, input.cancelDeadlineHours),
-      feeType: input.feeType,
-      feeAmount: input.feeAmount,
-      feeMale: input.feeMale,
-      feeFemale: input.feeFemale,
-      feeNote: input.feeNote,
+      ...normalizeFee(input),
       levelMin: input.levelMin,
       levelMax: input.levelMax,
       waitlistMode: input.waitlistMode,

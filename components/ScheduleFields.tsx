@@ -1,3 +1,4 @@
+import FeeFields from "./FeeFields";
 import LevelSelect from "./LevelSelect";
 import type { Schedule } from "@/db/schema";
 import { WEEKDAYS } from "@/lib/time";
@@ -76,34 +77,7 @@ export default function ScheduleFields({ d = {}, extra = false }: { d?: Defaults
       <details className="advanced">
         <summary>收費</summary>
         <div className="stack">
-          <label className="field">
-            <span>收費方式</span>
-            <select className="input" name="feeType" defaultValue={d.feeType ?? "flat"}>
-              <option value="flat">臨打價（統一價格）</option>
-              <option value="by_sex">男女不同價</option>
-              <option value="split">場地加球錢均分</option>
-              <option value="other">其他</option>
-            </select>
-          </label>
-          <div className="grid-2">
-            <label className="field">
-              <span>臨打價</span>
-              <input className="input" type="number" name="feeAmount" min={0} defaultValue={d.feeAmount ?? ""} />
-            </label>
-            <div />
-            <label className="field">
-              <span>男生</span>
-              <input className="input" type="number" name="feeMale" min={0} defaultValue={d.feeMale ?? ""} />
-            </label>
-            <label className="field">
-              <span>女生</span>
-              <input className="input" type="number" name="feeFemale" min={0} defaultValue={d.feeFemale ?? ""} />
-            </label>
-          </div>
-          <label className="field">
-            <span>其他說明</span>
-            <input className="input" name="feeNote" defaultValue={d.feeNote ?? ""} />
-          </label>
+          <FeeFields d={d} />
         </div>
       </details>
 

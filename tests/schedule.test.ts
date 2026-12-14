@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   canRegisterAt,
   cancelDeadlineAt,
+  describeFee,
   feeFor,
+  normalizeFee,
+  splitPerPerson,
   registrationOpensAt,
   sessionFollowsSchedule,
   tierOpensAt,
@@ -83,10 +86,27 @@ describe("misc", () => {
     expect(sessionFollowsSchedule({ startsAt: future, customized: false, registrationOpensAt: null }, now)).toBe(false);
   });
   it("fees", () => {
-    const base = { feeAmount: 250, feeMale: 300, feeFemale: 200, feeNote: null };
+    const base = { feeAmount: 250, feeMale: 300, feeFemale: 200, feeCourt: 120, feeShuttle: null, shuttleCount: null, shuttleGrade: null, feeNote: null };
     expect(feeFor({ ...base, feeType: "flat" }, "female")).toBe(250);
     expect(feeFor({ ...base, feeType: "by_sex" }, "female")).toBe(200);
     expect(feeFor({ ...base, feeType: "by_sex" }, "male")).toBe(300);
     expect(feeFor({ ...base, feeType: "split" }, "male")).toBeNull();
+    expect(feeFor({ ...base, feeType: "court_own_shuttle" }, "male")).toBe(120);
+  });
+  const empty = { feeAmount: null, feeMale: null, feeFemale: null, feeCourt: null, feeShuttle: null, shuttleCount: null, shuttleGrade: null, feeNote: null };
+  it("switching fee type clears the other fields", () => {
+    const f = normalizeFee({ ...empty, feeType: "court_own_shuttle", feeAmount: 250, feeMale: 300, feeCourt: 150, shuttleCount: 2, shuttleGrade: "RSL 4 號", feeNote: "x" });
+    expect(f).toEqual({ ...empty, feeType: "court_own_shuttle", feeCourt: 150, shuttleCount: 2, shuttleGrade: "RSL 4 號" });
+    expect(normalizeFee({ ...empty, feeType: "flat", feeAmount: 250, feeCourt: 900 })).toEqual({ ...empty, feeType: "flat", feeAmount: 250 });
+  });
+  it("split fees may be left blank", () => {
+    expect(describeFee({ ...empty, feeType: "split" })).toBe("場地加球錢均分");
+    expect(describeFee({ ...empty, feeType: "split", feeCourt: 1200, feeShuttle: 400 })).toBe("場地加球錢均分（場地 $1200＋球 $400）");
+    expect(splitPerPerson({ ...empty, feeType: "split", feeCourt: 1200, feeShuttle: 400 }, 12)).toBe(134);
+    expect(splitPerPerson({ ...empty, feeType: "split" }, 12)).toBeNull();
+  });
+  it("court + own shuttles", () => {
+    expect(describeFee({ ...empty, feeType: "court_own_shuttle", feeCourt: 150, shuttleCount: 2, shuttleGrade: "RSL 4 號" })).toBe("場地 $150＋自備 2 顆 RSL 4 號");
+    expect(describeFee({ ...empty, feeType: "court_own_shuttle" })).toBe("場地費＋自備球");
   });
 });

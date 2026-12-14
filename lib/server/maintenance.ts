@@ -6,6 +6,7 @@ import { can } from "@/lib/permissions";
 import { addDays, formatDate, taipeiDateString } from "@/lib/time";
 import { identityFingerprint } from "./accounts";
 import { notify } from "./notifications";
+import { removeAvatars } from "./storage";
 import { collectionList } from "./payments";
 import { ensureSessions, finalizeEndedSessions } from "./sessions";
 
@@ -46,6 +47,8 @@ export async function purgeDeletedAccounts(now = new Date()) {
         .where(eq(users.id, id));
     });
   }
+  // 頭像檔也是個資，一併刪除（沒設定 Storage 時略過）
+  for (const { id } of due) await removeAvatars(id).catch(() => {});
   await db.delete(identityFingerprints).where(lt(identityFingerprints.expiresAt, now));
   return due.length;
 }

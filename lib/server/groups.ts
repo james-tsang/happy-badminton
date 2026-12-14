@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { fixedMembers, groupCreationCodes, groupMembers, groups, registrations, sessions, venues } from "@/db/schema";
 import { FormError, bool, int, oneOf, str } from "@/lib/form";
 import { isValidLevel } from "@/lib/level";
+import { FEE_TYPES, normalizeFee } from "@/lib/schedule";
 import { parseTime } from "@/lib/time";
 
 /** 場館為共用資料：同名同地址只建立一次 */
@@ -41,7 +42,6 @@ export function parseScheduleForm(fd: FormData) {
   if (levelMax != null && !isValidLevel(levelMax)) throw new FormError("程度上限不正確");
   if (levelMin != null && levelMax != null && levelMin > levelMax) throw new FormError("程度下限不能高於上限");
 
-  const feeType = oneOf(fd, "feeType", ["flat", "by_sex", "split", "other"] as const, "flat");
   const batchMember = int(fd, "batchMember");
   const batchExternal = int(fd, "batchExternal");
   const batchOffsets =
@@ -60,11 +60,17 @@ export function parseScheduleForm(fd: FormData) {
       batchOffsets,
       cancelDeadlineHours: int(fd, "cancelDeadlineHours"),
       waitlistMode: oneOf(fd, "waitlistMode", ["auto", "manual"] as const, "auto"),
-      feeType,
-      feeAmount: int(fd, "feeAmount"),
-      feeMale: int(fd, "feeMale"),
-      feeFemale: int(fd, "feeFemale"),
-      feeNote: str(fd, "feeNote"),
+      ...normalizeFee({
+        feeType: oneOf(fd, "feeType", FEE_TYPES, "flat"),
+        feeAmount: int(fd, "feeAmount"),
+        feeMale: int(fd, "feeMale"),
+        feeFemale: int(fd, "feeFemale"),
+        feeCourt: int(fd, "feeCourt"),
+        feeShuttle: int(fd, "feeShuttle"),
+        shuttleCount: int(fd, "shuttleCount"),
+        shuttleGrade: str(fd, "shuttleGrade"),
+        feeNote: str(fd, "feeNote"),
+      }),
       levelMin,
       levelMax,
       beginnerFriendly: bool(fd, "beginnerFriendly"),

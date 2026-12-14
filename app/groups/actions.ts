@@ -362,17 +362,7 @@ export async function addExtraSession(_: State, fd: FormData): Promise<State> {
       venueId: venue.id,
       startsAt,
       endsAt,
-      courts: parsed.values.courts,
-      capacity: parsed.values.capacity,
-      feeType: parsed.values.feeType,
-      feeAmount: parsed.values.feeAmount,
-      feeMale: parsed.values.feeMale,
-      feeFemale: parsed.values.feeFemale,
-      feeNote: parsed.values.feeNote,
-      cancelDeadlineHours: parsed.values.cancelDeadlineHours,
-      levelMin: parsed.values.levelMin,
-      levelMax: parsed.values.levelMax,
-      waitlistMode: parsed.values.waitlistMode,
+      ...parsed.values,
     });
     sessionId = s.id;
   } catch (e) {

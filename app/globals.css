@@ -712,3 +712,42 @@ table.plain th {
   flex: 1;
   min-width: 0;
 }
+
+.avatar-pick {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  background: var(--accent);
+  font: inherit;
+  font-size: 28px;
+  font-weight: 900;
+  color: var(--ink);
+  cursor: pointer;
+  flex: none;
+}
+
+.avatar-pick img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.avatar-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--accent);
+}

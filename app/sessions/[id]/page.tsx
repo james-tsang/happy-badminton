@@ -7,7 +7,7 @@ import { RegChip } from "@/components/SessionRow";
 import SubmitButton from "@/components/SubmitButton";
 import { effectiveLevel, formatLevelRange } from "@/lib/level";
 import { can, canViewBoard, isStaffOrOwner, tierOf } from "@/lib/permissions";
-import { describeFee, feeFor, tierOpensAt } from "@/lib/schedule";
+import { describeFee, feeFor, splitPerPerson, tierOpensAt } from "@/lib/schedule";
 import { asMembership, getCurrentUser, membershipOf, profileComplete } from "@/lib/server/current-user";
 import { displayName, sessionDetail } from "@/lib/server/queries";
 import { formatClock, formatDate, formatDateTime, taipeiDateString } from "@/lib/time";
@@ -85,6 +85,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const notOpenYet = myOpen != null && myOpen > now;
   const live = s.status === "scheduled" && s.startsAt > now;
   const myFee = feeFor(s, me?.sex);
+  const splitEach = splitPerPerson(s, confirmed.length);
   const showBoard = canViewBoard(membership, mine?.status === "confirmed");
   const staff = isStaffOrOwner(membership);
 
@@ -109,7 +110,9 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             {s.courts} 面場・{s.capacity} 人
           </span>
           <span className="chip">程度：{formatLevelRange(s.levelMin, s.levelMax)}</span>
-          <span className="chip">{myFee != null ? `$${myFee}` : describeFee(s)}</span>
+          <span className="chip">{describeFee(s)}</span>
+          {myFee != null && s.feeType === "by_sex" && <span className="chip">我：${myFee}</span>}
+          {splitEach != null && <span className="chip">目前每人約 ${splitEach}</span>}
         </div>
         {s.cancelDeadlineAt && <p className="small">取消截止：{formatDateTime(s.cancelDeadlineAt)}</p>}
       </section>

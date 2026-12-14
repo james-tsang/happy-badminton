@@ -1,10 +1,10 @@
 import "server-only";
-import { and, eq, inArray, ne, or, isNull } from "drizzle-orm";
+import { and, eq, inArray, ne, or, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { groupMembers, paymentEvents, payments, registrations, sessions, users } from "@/db/schema";
 import { FormError } from "@/lib/form";
 import { assertCan } from "@/lib/permissions";
-import { feeFor } from "@/lib/schedule";
+import { feeFor, splitPerPerson } from "@/lib/schedule";
 
 /** 收款清單：該場正取、收費方式為單次收費的人（固定成員設「不需單次收費」不列入） */
 export async function collectionList(sessionId: string) {
@@ -15,6 +15,7 @@ export async function collectionList(sessionId: string) {
       userId: registrations.userId,
       nickname: users.nickname,
       realName: users.realName,
+      realNameVisibility: users.realNameVisibility,
       sex: users.sex,
       deletedAt: users.deletedAt,
       paymentId: payments.id,
@@ -34,10 +35,15 @@ export async function collectionList(sessionId: string) {
         or(isNull(groupMembers.billing), ne(groupMembers.billing, "none")),
       ),
     );
+  // 均分：總額除以當場所有正取（包含不需單次收費的人）
+  const [{ n: confirmedTotal }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(registrations)
+    .where(and(eq(registrations.sessionId, sessionId), eq(registrations.status, "confirmed")));
   const list = rows.map((r) => ({
     ...r,
     status: r.status ?? "unpaid",
-    due: r.amount ?? feeFor(session, r.sex),
+    due: r.amount ?? feeFor(session, r.sex) ?? splitPerPerson(session, confirmedTotal),
   }));
   return { session, list };
 }

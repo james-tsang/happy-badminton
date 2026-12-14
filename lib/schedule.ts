@@ -81,21 +81,78 @@ export function sessionFollowsSchedule(
   return s.registrationOpensAt != null && s.registrationOpensAt > now;
 }
 
-export type FeeType = "flat" | "by_sex" | "split" | "other";
+export const FEE_TYPES = ["flat", "by_sex", "split", "court_own_shuttle", "other"] as const;
+export type FeeType = (typeof FEE_TYPES)[number];
+
+export const FEE_TYPE_LABEL: Record<FeeType, string> = {
+  flat: "臨打價（統一價格）",
+  by_sex: "男女不同價",
+  split: "場地加球錢均分",
+  court_own_shuttle: "場地費＋自備球",
+  other: "其他",
+};
 
 export interface Fee {
   feeType: FeeType;
   feeAmount: number | null;
   feeMale: number | null;
   feeFemale: number | null;
+  feeCourt: number | null;
+  feeShuttle: number | null;
+  shuttleCount: number | null;
+  shuttleGrade: string | null;
   feeNote: string | null;
 }
 
-/** 某人這場的應付金額；場地加球錢均分、其他 → null（由幹部手填） */
+/** 只保留目前收費方式用得到的欄位，其他清成 null（避免切換方式後殘留舊數字） */
+export function normalizeFee(f: Fee): Fee {
+  const empty: Fee = {
+    feeType: f.feeType,
+    feeAmount: null,
+    feeMale: null,
+    feeFemale: null,
+    feeCourt: null,
+    feeShuttle: null,
+    shuttleCount: null,
+    shuttleGrade: null,
+    feeNote: null,
+  };
+  switch (f.feeType) {
+    case "flat":
+      return { ...empty, feeAmount: f.feeAmount };
+    case "by_sex":
+      return { ...empty, feeMale: f.feeMale, feeFemale: f.feeFemale };
+    case "split":
+      return { ...empty, feeCourt: f.feeCourt, feeShuttle: f.feeShuttle };
+    case "court_own_shuttle":
+      return { ...empty, feeCourt: f.feeCourt, shuttleCount: f.shuttleCount, shuttleGrade: f.shuttleGrade };
+    case "other":
+      return { ...empty, feeNote: f.feeNote };
+  }
+}
+
+/**
+ * 某人這場的應付金額。
+ * 均分要看實際人數，其他方式由幹部手填，回傳 null。
+ */
 export function feeFor(fee: Fee, sex: "male" | "female" | null | undefined): number | null {
-  if (fee.feeType === "flat") return fee.feeAmount;
-  if (fee.feeType === "by_sex") return sex === "female" ? fee.feeFemale : sex === "male" ? fee.feeMale : null;
-  return null;
+  switch (fee.feeType) {
+    case "flat":
+      return fee.feeAmount;
+    case "by_sex":
+      return sex === "female" ? fee.feeFemale : sex === "male" ? fee.feeMale : null;
+    case "court_own_shuttle":
+      return fee.feeCourt;
+    default:
+      return null;
+  }
+}
+
+/** 均分：每人大約多少（總額 ÷ 人數，無條件進位）；總額都沒填回傳 null */
+export function splitPerPerson(fee: Fee, people: number): number | null {
+  if (fee.feeType !== "split" || people <= 0) return null;
+  if (fee.feeCourt == null && fee.feeShuttle == null) return null;
+  return Math.ceil(((fee.feeCourt ?? 0) + (fee.feeShuttle ?? 0)) / people);
 }
 
 export function describeFee(fee: Fee): string {
@@ -104,8 +161,14 @@ export function describeFee(fee: Fee): string {
       return fee.feeAmount != null ? `臨打 $${fee.feeAmount}` : "臨打";
     case "by_sex":
       return `男 $${fee.feeMale ?? "-"}／女 $${fee.feeFemale ?? "-"}`;
-    case "split":
-      return "場地加球錢均分";
+    case "split": {
+      const parts = [fee.feeCourt != null && `場地 $${fee.feeCourt}`, fee.feeShuttle != null && `球 $${fee.feeShuttle}`].filter(Boolean);
+      return parts.length ? `場地加球錢均分（${parts.join("＋")}）` : "場地加球錢均分";
+    }
+    case "court_own_shuttle": {
+      const ball = fee.shuttleCount != null ? `自備 ${fee.shuttleCount} 顆${fee.shuttleGrade ? ` ${fee.shuttleGrade}` : ""}` : `自備球${fee.shuttleGrade ? `（${fee.shuttleGrade}）` : ""}`;
+      return fee.feeCourt != null ? `場地 $${fee.feeCourt}＋${ball}` : `場地費＋${ball}`;
+    }
     case "other":
       return fee.feeNote || "其他";
   }
