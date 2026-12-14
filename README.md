@@ -47,10 +47,16 @@ tests/                   單元測試；tests/integration 為 PGlite 整合測�
 
 ## 部署（Vercel + Supabase）
 
-1. Supabase 建專案、開 PostGIS；`DATABASE_URL` 用 transaction pooler（6543 port），`DB_POOL_MAX=1`。
-2. Vercel 設定 `.env.example` 裡的環境變數；`vercel.json` 已設定每天 03:00（台北）跑 `/api/cron/daily`，需設定 `CRON_SECRET`。
-3. 各登入方式的 callback URL：`https://<網域>/api/auth/callback/{google,line,facebook}`。Facebook 上線前要在 Meta 後台填隱私權政策網址（`/legal/privacy`）。
-4. LINE Login channel 與 Messaging API channel 要在同一個 provider 底下，LINE 的 user id 才能直接拿來推播。
+1. **Supabase**：建專案，區域選 Tokyo（`ap-northeast-1`，離台灣最近）；Database → Extensions 開啟 `postgis`。
+2. **資料庫連線字串**（Project Settings → Database → Connection string）：
+   - 程式用 **Transaction pooler**（port 6543）→ Vercel 的 `DATABASE_URL`，並設 `DB_POOL_MAX=1`
+   - 跑 migration 用 **Session pooler**（port 5432）：`DATABASE_URL=<session pooler> npm run db:migrate`
+3. **Vercel**：匯入 GitHub repo，設定 `.env.example` 裡的環境變數（`AUTH_URL` 填正式網址，不要設 `DEV_LOGIN`）。`vercel.json` 已把函式放在東京（`hnd1`），並設定每天 03:00（台北）跑 `/api/cron/daily`，需設定 `CRON_SECRET`。
+4. **第一位超級管理員**：自己先登入一次，再 `DATABASE_URL=<session pooler> npm run admin:grant -- <你的個人代碼>`。
+5. 各登入方式的 callback URL：`https://<網域>/api/auth/callback/{google,line,facebook}`。Facebook 上線前要在 Meta 後台填隱私權政策網址（`/legal/privacy`）。
+6. LINE Login channel 與 Messaging API channel 要在同一個 provider 底下，LINE 的 user id 才能直接拿來推播。
+
+**安全**：migration `0002` 會關掉 Supabase 自動產生的 REST API（所有資料表開 RLS、收回 anon／authenticated 權限）。anon key 會送到瀏覽器（排點即時同步用），所以之後新增資料表也不要開放給這兩個角色。
 
 ## 實作時的決定（待確認）
 

@@ -15,6 +15,13 @@
       "when": 1797257726036,
       "tag": "0001_fee_types_real_name_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797260726661,
+      "tag": "0002_lock_down_supabase_api",
+      "breakpoints": true
     }
   ]
 }
