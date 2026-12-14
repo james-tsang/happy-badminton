@@ -5,9 +5,9 @@ import { randomInt } from "node:crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
-import * as schema from "./schema";
-import { generatePersonalCode } from "../lib/personal-code";
-import { fromTaipei, taipeiParts } from "../lib/time";
+import * as schema from "./schema.ts";
+import { generatePersonalCode } from "../lib/personal-code.ts";
+import { fromTaipei, taipeiParts } from "../lib/time.ts";
 
 const client = postgres(process.env.DATABASE_URL!, { max: 1 });
 const db = drizzle(client, { schema });
