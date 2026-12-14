@@ -14,6 +14,9 @@ const client =
     idle_timeout: 20,
     max_lifetime: 60 * 5,
     connect_timeout: 10,
+    // 新連線預設會先查一次資料型別；跟並行查詢擠在一起時 Supabase 的 transaction pooler 會卡死
+    //（正式環境實測：登入後首頁同時查好幾張表，整頁等到 300 秒逾時）。我們沒有自訂型別，關掉不影響解析
+    fetch_types: false,
   });
 if (process.env.NODE_ENV !== "production") globalForDb.pg = client;
 
