@@ -1,5 +1,5 @@
 {
-  "id": "05a018ee-be2a-4ff4-973d-edc589648cd6",
+  "id": "fdefcd31-97c2-485c-8114-df52e3dc69d3",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -2181,7 +2181,7 @@
         },
         "location": {
           "name": "location",
-          "type": "geography(Point, 4326)",
+          "type": "geometry(point)",
           "primaryKey": false,
           "notNull": false
         },

@@ -264,7 +264,7 @@ CREATE TABLE "venues" (
 	"address" text,
 	"lat" double precision,
 	"lng" double precision,
-	"location" "geography(Point, 4326)",
+	"location" geometry(point),
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

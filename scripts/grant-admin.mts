@@ -1,5 +1,7 @@
 // 把某位會員設為超級管理員：npm run admin:grant -- <個人代碼或 email>
-import "dotenv/config";
+import { config } from "dotenv";
+// 跟 Next.js 一樣：.env.local 優先，再讀 .env
+config({ path: [".env.local", ".env"], quiet: true });
 import postgres from "postgres";
 
 const who = process.argv[2];

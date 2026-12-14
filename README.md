@@ -4,17 +4,19 @@
 
 ## 本機開發
 
-需要 Node 22 與 Docker Desktop。
+需要 Node 22 與 Docker Desktop。**先打開 Docker.app**（第一次要等它跑起來，選單列的鯨魚圖示不再轉動），否則 `supabase start` 會出現 `failed to connect to the docker API`。
 
 ```bash
 npm install
-npx supabase start            # 本機 Supabase（Postgres + PostGIS + Realtime）
-cp .env.example .env.local    # 把 supabase start 印出的 anon / service_role key 填進去
-npx auth secret               # 產生 AUTH_SECRET
+npx supabase start            # 本機 Supabase（Postgres + PostGIS + Realtime）；第一次要下載映像檔，約幾分鐘
+cp .env.example .env.local    # 把 supabase start 印出的 ANON_KEY / SERVICE_ROLE_KEY 填進去
+npx auth secret               # 產生 AUTH_SECRET（會寫進 .env.local）
 npm run db:migrate
 npm run db:seed               # 假資料：狗團、20 位成員、今天一場
-npm run dev
+npm run dev                   # http://localhost:3000
 ```
+
+`db:migrate`、`db:seed` 跟 Next.js 一樣讀 `.env.local`（沒有才讀 `.env`）。
 
 登入頁有「開發者登入」（`DEV_LOGIN=1` 且開發模式才出現）：輸入暱稱就能登入，同名就是同一人。種子資料裡「小黑」是團主兼超級管理員、「阿華」是幹部，開團邀請碼 `DEVCODE1`。
 

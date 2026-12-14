@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
-  customType,
   date,
   doublePrecision,
+  geometry,
   index,
   integer,
   jsonb,
@@ -17,11 +17,6 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-
-// PostGIS geography point；第二期地圖搜尋用，第一期只寫入不查詢
-const geographyPoint = customType<{ data: string; driverData: string }>({
-  dataType: () => "geography(Point, 4326)",
-});
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -165,7 +160,8 @@ export const venues = pgTable("venues", {
   address: text("address"),
   lat: doublePrecision("lat"),
   lng: doublePrecision("lng"),
-  location: geographyPoint("location"),
+  // PostGIS 點（WGS84）；第二期地圖搜尋用 location::geography 算距離
+  location: geometry("location", { type: "point", mode: "xy", srid: 4326 }),
   createdAt: createdAt(),
 });
 

@@ -1,6 +1,8 @@
 // 開發用假資料：npm run db:seed
 // 用「開發者登入」輸入下面的暱稱即可登入（例如：小黑）
-import "dotenv/config";
+import { config } from "dotenv";
+// 跟 Next.js 一樣：.env.local 優先，再讀 .env
+config({ path: [".env.local", ".env"], quiet: true });
 import { randomInt } from "node:crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq } from "drizzle-orm";
