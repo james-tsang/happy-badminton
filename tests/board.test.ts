@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { suggestGroup, type PoolPlayer } from "@/lib/board/suggest";
+import { announcement, autoStartCandidate, deriveBoard, type BoardMatch, type BoardPlayer } from "@/lib/board/state";
+
+const p = (id: string, level: number | null, waitingSince: number, gamesPlayed = 0): PoolPlayer => ({ id, level, waitingSince, gamesPlayed });
+const flat = (s: { team1: string[]; team2: string[] } | null) => (s ? [...s.team1, ...s.team2].sort() : null);
+
+describe("suggestGroup", () => {
+  it("returns null when pool is too small", () => {
+    expect(suggestGroup([p("a", 5, 1), p("b", 5, 2), p("c", 5, 3)], { format: "doubles", mode: "similar" })).toBeNull();
+    expect(suggestGroup([p("a", 5, 1)], { format: "singles", mode: "similar" })).toBeNull();
+  });
+
+  it("always includes the longest-waiting player", () => {
+    const pool = [p("x", 15, 5), p("a", 3, 1), p("y", 15, 6), p("z", 15, 7), p("w", 15, 8)];
+    const s = suggestGroup(pool, { format: "doubles", mode: "similar" });
+    expect(flat(s)).toContain("a");
+  });
+
+  it("takes the first four when everyone is similar", () => {
+    const pool = ["a", "b", "c", "d", "e", "f"].map((id, i) => p(id, 8, i));
+    expect(flat(suggestGroup(pool, { format: "doubles", mode: "similar" }))).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("same-level mode skips a far outlier for a close-ranked similar player", () => {
+    const pool = [p("a", 8, 0), p("b", 8, 1), p("c", 8, 2), p("x", 17, 3), p("d", 8, 4)];
+    expect(flat(suggestGroup(pool, { format: "doubles", mode: "similar" }))).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("balanced mode pairs strong with weak", () => {
+    const pool = [p("s1", 14, 0), p("s2", 14, 1), p("w1", 4, 2), p("w2", 4, 3)];
+    const s = suggestGroup(pool, { format: "doubles", mode: "balanced" })!;
+    for (const team of [s.team1, s.team2]) expect(team.sort()).toEqual(expect.arrayContaining([expect.stringMatching(/^s/), expect.stringMatching(/^w/)]));
+  });
+
+  it("avoids repeating partners", () => {
+    const pool = [p("a", 8, 0), p("b", 8, 1), p("c", 8, 2), p("d", 8, 3)];
+    const past = [{ team1: ["a", "b"], team2: ["c", "d"] }, { team1: ["a", "c"], team2: ["b", "d"] }];
+    const s = suggestGroup(pool, { format: "doubles", mode: "similar", past })!;
+    const teamOfA = s.team1.includes("a") ? s.team1 : s.team2;
+    expect(teamOfA.sort()).toEqual(["a", "d"]);
+  });
+
+  it("singles picks two", () => {
+    const s = suggestGroup([p("a", 8, 0), p("b", 8, 1), p("c", 8, 2)], { format: "singles", mode: "similar" })!;
+    expect(s.team1).toHaveLength(1);
+    expect(s.team2).toHaveLength(1);
+    expect(flat(s)).toEqual(["a", "b"]);
+  });
+
+  it("treats unknown level as pool average", () => {
+    const s = suggestGroup([p("a", null, 0), p("b", 8, 1), p("c", 8, 2), p("d", 8, 3)], { format: "doubles", mode: "similar" });
+    expect(flat(s)).toEqual(["a", "b", "c", "d"]);
+  });
+});
+
+describe("board state", () => {
+  const players: BoardPlayer[] = ["a", "b", "c", "d", "e", "f", "g"].map((id, i) => ({
+    id,
+    name: id.toUpperCase(),
+    level: 8,
+    state: "active",
+    waitingSince: i,
+    userId: null,
+  }));
+  players[5].state = "resting";
+  players[6].state = "left";
+  const m = (id: string, status: BoardMatch["status"], ids: string[], extra: Partial<BoardMatch> = {}): BoardMatch => ({
+    id,
+    status,
+    format: "doubles",
+    court: null,
+    queueOrder: null,
+    startedAt: null,
+    autoStarted: false,
+    scoreA: null,
+    scoreB: null,
+    players: ids.map((pid, i) => ({ playerId: pid, team: i < 2 ? 1 : 2, slot: i % 2 })),
+    ...extra,
+  });
+
+  it("derives zones, statuses and games played", () => {
+    const matches = [
+      m("f1", "finished", ["a", "b", "c", "d"], { court: 1 }),
+      m("p1", "playing", ["a", "b", "c", "d"], { court: 2 }),
+      m("q1", "planned", ["e"], { queueOrder: 1 }),
+    ];
+    const v = deriveBoard(2, players, matches);
+    expect(v.courts[0]).toBeNull();
+    expect(v.courts[1]?.id).toBe("p1");
+    expect(v.status.get("a")).toEqual({ kind: "playing", court: 2 });
+    expect(v.status.get("e")).toEqual({ kind: "planned", group: 1 });
+    expect(v.status.get("f")).toEqual({ kind: "resting" });
+    expect(v.status.get("g")).toEqual({ kind: "left" });
+    expect(v.pool).toEqual([]);
+    expect(v.gamesPlayed.get("a")).toBe(1);
+    expect(v.gamesPlayed.get("e")).toBe(0);
+  });
+
+  it("auto-starts the first planned group only when full and free", () => {
+    const full = deriveBoard(2, players, [m("p1", "playing", ["a", "b", "c", "d"], { court: 1 }), m("q1", "planned", ["e", "f", "g", "b"], { queueOrder: 1 })]);
+    expect(autoStartCandidate(full)).toBeNull(); // b 還在 1 號場
+    const ok = deriveBoard(2, players, [m("q1", "planned", ["a", "b", "c", "d"], { queueOrder: 1 })]);
+    expect(autoStartCandidate(ok)).toEqual({ matchId: "q1", court: 1 });
+    const partial = deriveBoard(2, players, [m("q1", "planned", ["a", "b"], { queueOrder: 1 })]);
+    expect(autoStartCandidate(partial)).toBeNull();
+  });
+
+  it("announcement text", () => {
+    expect(announcement(2, ["小明", "阿華"], ["小美", "大雄"])).toBe("2 號場：小明、阿華，對小美、大雄");
+  });
+});
