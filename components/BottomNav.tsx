@@ -41,8 +41,12 @@ const TABS = [
   },
 ];
 
+// 這些頁面不顯示底部選單
+const HIDDEN = [/^\/(login|signup|verify-email|forgot-password|reset-password|onboarding|legal)/, /^\/sessions\/[^/]+\/board/];
+
 export default function BottomNav() {
   const pathname = usePathname();
+  if (HIDDEN.some((r) => r.test(pathname))) return null;
   return (
     <nav className="bottom-nav" aria-label="主選單">
       {TABS.map((t) => {

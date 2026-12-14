@@ -1,0 +1,126 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { fixedMembers, groupCreationCodes, groupMembers, groups, registrations, schedules, sessions, venues } from "@/db/schema";
+import { FormError, bool, int, oneOf, str } from "@/lib/form";
+import { isValidLevel } from "@/lib/level";
+import { parseTime } from "@/lib/time";
+
+/** 場館為共用資料：同名同地址只建立一次 */
+export async function findOrCreateVenue(name: string, address: string | null) {
+  const existing = await db.query.venues.findFirst({
+    where: and(eq(venues.name, name), address ? eq(venues.address, address) : sql`${venues.address} is null`),
+  });
+  if (existing) return existing;
+  const [row] = await db.insert(venues).values({ name, address }).returning();
+  return row;
+}
+
+export function parseScheduleForm(fd: FormData) {
+  const weekday = int(fd, "weekday");
+  const startTime = str(fd, "startTime");
+  const endTime = str(fd, "endTime");
+  const courts = int(fd, "courts");
+  const capacity = int(fd, "capacity");
+  const venueName = str(fd, "venueName");
+  if (!venueName) throw new FormError("請填場館名稱");
+  if (weekday == null || weekday < 0 || weekday > 6) throw new FormError("請選星期");
+  if (!startTime || !endTime) throw new FormError("請選時間");
+  if (parseTime(startTime) === parseTime(endTime)) throw new FormError("開始與結束時間不能相同");
+  if (!courts || courts < 1) throw new FormError("場數至少 1");
+  if (!capacity || capacity < 1) throw new FormError("人數至少 1");
+
+  const openWeekday = int(fd, "openWeekday");
+  const openTime = str(fd, "openTime");
+  if ((openWeekday == null) !== (openTime == null)) throw new FormError("報名開放時間要同時選星期與時間");
+
+  const levelMin = int(fd, "levelMin");
+  const levelMax = int(fd, "levelMax");
+  if (levelMin != null && !isValidLevel(levelMin)) throw new FormError("程度下限不正確");
+  if (levelMax != null && !isValidLevel(levelMax)) throw new FormError("程度上限不正確");
+  if (levelMin != null && levelMax != null && levelMin > levelMax) throw new FormError("程度下限不能高於上限");
+
+  const feeType = oneOf(fd, "feeType", ["flat", "by_sex", "split", "other"] as const, "flat");
+  const batchMember = int(fd, "batchMember");
+  const batchExternal = int(fd, "batchExternal");
+  const batchOffsets =
+    batchMember || batchExternal ? { staff: 0, member: (batchMember ?? 0) * 60, external: (batchExternal ?? 0) * 60 } : null;
+
+  return {
+    venue: { name: venueName, address: str(fd, "venueAddress") },
+    values: {
+      weekday,
+      startTime,
+      endTime,
+      courts,
+      capacity,
+      openWeekday,
+      openTime,
+      batchOffsets,
+      cancelDeadlineHours: int(fd, "cancelDeadlineHours"),
+      waitlistMode: oneOf(fd, "waitlistMode", ["auto", "manual"] as const, "auto"),
+      feeType,
+      feeAmount: int(fd, "feeAmount"),
+      feeMale: int(fd, "feeMale"),
+      feeFemale: int(fd, "feeFemale"),
+      feeNote: str(fd, "feeNote"),
+      levelMin,
+      levelMax,
+      beginnerFriendly: bool(fd, "beginnerFriendly"),
+      genderFriendly: bool(fd, "genderFriendly"),
+    },
+  };
+}
+
+export function newInviteToken() {
+  return randomBytes(12).toString("base64url");
+}
+
+/** 開團邀請碼：檢查並標記已使用（超級管理員不需要） */
+export async function consumeCreationCode(code: string | null, userId: string, isSuperAdmin: boolean) {
+  if (isSuperAdmin) return;
+  if (!code) throw new FormError("目前需要開團邀請碼才能開團");
+  const [row] = await db
+    .update(groupCreationCodes)
+    .set({ usedBy: userId, usedAt: new Date() })
+    .where(and(eq(groupCreationCodes.code, code.trim().toUpperCase()), sql`${groupCreationCodes.usedBy} is null`))
+    .returning();
+  if (!row) throw new FormError("開團邀請碼無效或已使用");
+}
+
+/** 移除固定成員：取消他在未來場次的固定佔位 */
+export async function removeFixedMember(scheduleId: string, userId: string) {
+  await db.delete(fixedMembers).where(and(eq(fixedMembers.scheduleId, scheduleId), eq(fixedMembers.userId, userId)));
+  const future = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.scheduleId, scheduleId), gt(sessions.startsAt, new Date()), eq(sessions.status, "scheduled")));
+  if (!future.length) return [];
+  const affected = await db
+    .update(registrations)
+    .set({ isFixed: false })
+    .where(
+      and(
+        inArray(
+          registrations.sessionId,
+          future.map((f) => f.id),
+        ),
+        eq(registrations.userId, userId),
+        eq(registrations.isFixed, true),
+      ),
+    )
+    .returning({ sessionId: registrations.sessionId });
+  return affected.map((a) => a.sessionId);
+}
+
+export async function groupWithMembership(groupId: string, userId: string | null | undefined) {
+  const group = await db.query.groups.findFirst({ where: eq(groups.id, groupId) });
+  if (!group) return { group: null, membership: null };
+  const membership = userId
+    ? ((await db.query.groupMembers.findFirst({
+        where: and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)),
+      })) ?? null)
+    : null;
+  return { group, membership };
+}

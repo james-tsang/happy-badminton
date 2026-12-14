@@ -1,5 +1,7 @@
 // 團內權限判斷。所有伺服器端動作都經過這裡。
 
+import { UserError } from "./errors";
+
 export type MemberRole = "owner" | "staff" | "member" | "external";
 
 // 團主可逐項開放給幹部的權限
@@ -76,7 +78,7 @@ export function tierOf(role: MemberRole | null | undefined): "staff" | "member" 
   return "external";
 }
 
-export class PermissionError extends Error {
+export class PermissionError extends UserError {
   constructor(message = "沒有權限執行這個動作") {
     super(message);
     this.name = "PermissionError";

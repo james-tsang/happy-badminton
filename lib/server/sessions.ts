@@ -126,6 +126,7 @@ export async function createExtraSession(input: {
   cancelDeadlineHours: number | null;
   levelMin: number | null;
   levelMax: number | null;
+  waitlistMode: "auto" | "manual";
 }) {
   const [row] = await db
     .insert(sessions)
@@ -144,6 +145,7 @@ export async function createExtraSession(input: {
       feeNote: input.feeNote,
       levelMin: input.levelMin,
       levelMax: input.levelMax,
+      waitlistMode: input.waitlistMode,
       boardToken: newBoardToken(),
       customized: true,
     })

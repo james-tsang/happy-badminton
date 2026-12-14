@@ -7,10 +7,11 @@ import { PermissionError, assertCan, can, tierOf, type Membership } from "@/lib/
 import { isLateCancel, placement, promotions, type Reg } from "@/lib/registration";
 import { canRegisterAt, tierOpensAt } from "@/lib/schedule";
 import { formatDate, formatDateTime } from "@/lib/time";
+import { UserError } from "@/lib/errors";
 import { profileComplete } from "./current-user";
 import { notify, type NotifyInput } from "./notifications";
 
-export class RegistrationError extends Error {}
+export class RegistrationError extends UserError {}
 
 type Pending = NotifyInput[];
 
