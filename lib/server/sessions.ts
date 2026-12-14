@@ -165,5 +165,5 @@ export async function finalizeEndedSessions(now = new Date()) {
     await db.execute(sql`update matches set status = 'finished', ended_at = coalesce(ended_at, now()) where session_id = ${s.id} and status = 'playing'`);
     await db.update(sessions).set({ status: "finished", finalizedAt: now }).where(eq(sessions.id, s.id));
   }
-  return ended.length;
+  return ended.map((s) => s.id);
 }

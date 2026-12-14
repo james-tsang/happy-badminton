@@ -7,6 +7,7 @@ export const NOTIFICATION_TYPES = {
   registered: { label: "報名成功", line: false, priority: false },
   reminder: { label: "開打前提醒", line: false, priority: false },
   paid_until_expiring: { label: "「已繳至」快到期", line: false, priority: false },
+  unpaid_after_session: { label: "場次結束後未標記付款", line: false, priority: false },
   join_request: { label: "有人申請加入", line: false, priority: false },
   promotion_pending: { label: "轉正達標待核准", line: false, priority: false },
   announcement: { label: "幹部公告", line: false, priority: false },
