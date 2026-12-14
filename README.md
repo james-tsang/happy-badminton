@@ -18,6 +18,8 @@ npm run dev                   # http://localhost:3000
 
 `db:migrate`、`db:seed` 跟 Next.js 一樣讀 `.env.local`（沒有才讀 `.env`）。
 
+**用手機或其他電腦測試**：不要打 `localhost`（那是指那台裝置自己），改用這台電腦的區網 IP，例如 `http://192.168.1.195:3000`（`npm run dev` 啟動時印的 Network 網址）。`.env.local` 要：拿掉 `AUTH_URL`、`NEXT_PUBLIC_SUPABASE_URL` 改成 `http://<區網 IP>:54321`、加上 `DEV_ALLOWED_ORIGINS=<區網 IP>`，然後重開 `npm run dev`。IP 換了（換 Wi-Fi）就要跟著改。
+
 登入頁有「開發者登入」（`DEV_LOGIN=1` 且開發模式才出現）：輸入暱稱就能登入，同名就是同一人。種子資料裡「小黑」是團主兼超級管理員、「阿華」是幹部，開團邀請碼 `DEVCODE1`。
 
 沒設定 `RESEND_API_KEY` 時，驗證信與重設密碼信只印在 server log；沒設定 `LINE_CHANNEL_ACCESS_TOKEN` 時，LINE 通知也只印 log。
