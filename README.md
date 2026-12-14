@@ -1,0 +1,66 @@
+# 黑皮羽球
+
+羽球團報名與排點系統（第一期）。需求見 [docs/SRS.md](docs/SRS.md)，開發慣例見 [CLAUDE.md](CLAUDE.md)。
+
+## 本機開發
+
+需要 Node 22 與 Docker Desktop。
+
+```bash
+npm install
+npx supabase start            # 本機 Supabase（Postgres + PostGIS + Realtime）
+cp .env.example .env.local    # 把 supabase start 印出的 anon / service_role key 填進去
+npx auth secret               # 產生 AUTH_SECRET
+npm run db:migrate
+npm run db:seed               # 假資料：狗團、20 位成員、今天一場
+npm run dev
+```
+
+登入頁有「開發者登入」（`DEV_LOGIN=1` 且開發模式才出現）：輸入暱稱就能登入，同名就是同一人。種子資料裡「小黑」是團主兼超級管理員、「阿華」是幹部，開團邀請碼 `DEVCODE1`。
+
+沒設定 `RESEND_API_KEY` 時，驗證信與重設密碼信只印在 server log；沒設定 `LINE_CHANNEL_ACCESS_TOKEN` 時，LINE 通知也只印 log。
+
+## 指令
+
+| 指令 | 用途 |
+| --- | --- |
+| `npm test` | 單元測試＋整合測試（整合測試用 PGlite，不需要資料庫） |
+| `npm run typecheck` / `npm run lint` | 型別檢查、lint |
+| `npm run db:generate` | 改完 `db/schema.ts` 後產生 migration |
+| `npm run db:migrate` | 套用 migration（會先 `create extension postgis`） |
+| `npm run admin:grant -- <個人代碼或 email>` | 把某人設為超級管理員（才能產生開團邀請碼） |
+
+## 程式結構
+
+```
+app/                     頁面與 server actions（權限檢查都在伺服器端）
+  api/board/[id]         排點 API（讀取、操作），api/cron/daily 每日排程
+db/schema.ts             資料表；db/migrations 為產生的 SQL
+lib/                     純函式（有單元測試）：permissions、schedule、registration、board/*、level、color、notify
+lib/server/              資料庫操作：registrations（遞補在交易中鎖場次）、board、sessions、payments、maintenance
+tests/                   單元測試；tests/integration 為 PGlite 整合測試
+```
+
+## 部署（Vercel + Supabase）
+
+1. Supabase 建專案、開 PostGIS；`DATABASE_URL` 用 transaction pooler（6543 port），`DB_POOL_MAX=1`。
+2. Vercel 設定 `.env.example` 裡的環境變數；`vercel.json` 已設定每天 03:00（台北）跑 `/api/cron/daily`，需設定 `CRON_SECRET`。
+3. 各登入方式的 callback URL：`https://<網域>/api/auth/callback/{google,line,facebook}`。Facebook 上線前要在 Meta 後台填隱私權政策網址（`/legal/privacy`）。
+4. LINE Login channel 與 Messaging API channel 要在同一個 provider 底下，LINE 的 user id 才能直接拿來推播。
+
+## 實作時的決定（待確認）
+
+需求沒寫清楚、我先用最單純做法的地方，列在這裡方便檢查：
+
+- **人數調低**：不會把已正取的人降回候補，只是不再遞補，直到人數低於上限。
+- **分批報名**：外部成員在自己的開放時間前不能報名（沒有做「先保留、到時間再放」）。各層級的延後時間以小時設定。
+- **身分層級**：固定為幹部／一般成員／外部，還不能自訂層級（資料結構可擴充）。
+- **程度限制**：SRS 放第二期、CLAUDE.md 放第一期，因為資料模型已有「待核准」，先做了。
+- **自動上場**：只有預排第 1 組坐滿、且組內沒人在別的場上時才自動上場；否則場地維持空著。
+- **排點建議**：名牌池等最久的人一定入選，其餘從前面幾位挑最符合模式、最少重複搭檔的組合。
+- **場上的人拖到預排區**：視為「預排下一場」，不會把他從場上拿掉。
+- **休息／離開**：會把人從預排組拿掉；回來時重新開始算等待時間。
+- **移除固定成員**：未來場次的報名保留，只是不再算固定佔位。
+- **加開一場**：建立後立即開放報名，需要「調整單一場次」權限。
+- **開打前提醒**、網頁推播、語音播報以外的第二期通知都還沒做。
+- 頭像目前用網址，還沒有上傳功能；品牌 icon 是暫時的。

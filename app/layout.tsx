@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title: { default: "黑皮羽球", template: "%s｜黑皮羽球" },
   description: "羽球團報名與排點",
   manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg", apple: "/icon.svg" },
   appleWebApp: { capable: true, title: "黑皮羽球", statusBarStyle: "default" },
 };
 

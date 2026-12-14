@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/auth";
+import { boardOpSchema } from "@/lib/board/op-schema";
 import { UserError } from "@/lib/errors";
 import { applyBoardOp, boardAccess, loadBoard, searchGroupMembers, type BoardOp } from "@/lib/server/board";
 
@@ -29,7 +30,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "請先登入" }, { status: 401 });
-  const op = (await req.json()) as BoardOp;
+  const parsed = boardOpSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "操作格式不正確" }, { status: 400 });
+  const op = parsed.data as BoardOp;
   try {
     await applyBoardOp(id, userId, op);
   } catch (e) {

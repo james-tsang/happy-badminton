@@ -110,3 +110,16 @@ describe("board state", () => {
     expect(announcement(2, ["小明", "阿華"], ["小美", "大雄"])).toBe("2 號場：小明、阿華，對小美、大雄");
   });
 });
+
+import { boardOpSchema } from "@/lib/board/op-schema";
+
+describe("board op validation", () => {
+  it("accepts valid ops and rejects bad ids", () => {
+    const id = "6cc8b659-7efb-41bb-a49a-ce8573baea8f";
+    expect(boardOpSchema.safeParse({ op: "checkIn", userId: id }).success).toBe(true);
+    expect(boardOpSchema.safeParse({ op: "move", playerId: id, to: { kind: "slot", matchId: id, team: 2, slot: 1 } }).success).toBe(true);
+    expect(boardOpSchema.safeParse({ op: "checkIn", userId: `${id} ${id}` }).success).toBe(false);
+    expect(boardOpSchema.safeParse({ op: "finish", matchId: id, scoreA: -1 }).success).toBe(false);
+    expect(boardOpSchema.safeParse({ op: "dropTable" }).success).toBe(false);
+  });
+});

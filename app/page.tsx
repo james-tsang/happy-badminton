@@ -68,7 +68,8 @@ export default async function HomePage() {
           </div>
         ) : (
           <div className="card empty">
-            還沒有報名的場次。<Link href="/groups">去我的團看看</Link>
+            {today.length ? "接下來沒有其他報名的場次。" : "還沒有報名的場次。"}
+            <Link href="/groups">去我的團看看</Link>
           </div>
         )}
       </section>
