@@ -78,6 +78,7 @@ export default function ScheduleFields({ d = {}, extra = false }: { d?: Defaults
         <summary>收費</summary>
         <div className="stack">
           <FeeFields d={d} />
+          {!extra && <p className="small muted">改收費會一起套用到還沒開始的場次；在場次頁單獨改過收費的那幾場不受影響。</p>}
         </div>
       </details>
 

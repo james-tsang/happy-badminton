@@ -29,6 +29,13 @@
       "when": 1797306365069,
       "tag": "0003_board_layout_checkin_fixed_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797318336762,
+      "tag": "0004_court_cols_fee_customized",
+      "breakpoints": true
     }
   ]
 }

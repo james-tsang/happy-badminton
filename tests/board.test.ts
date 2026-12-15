@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { suggestGroup, type PoolPlayer } from "@/lib/board/suggest";
-import { announcement, autoStartCandidate, deriveBoard, type BoardMatch, type BoardPlayer } from "@/lib/board/state";
+import { announcement, autoStartCandidate, deriveBoard, type BoardMatch, type BoardPlayer, courtLayoutOptions, normalizeCourtCols } from "@/lib/board/state";
 
 const p = (id: string, level: number | null, waitingSince: number, gamesPlayed = 0): PoolPlayer => ({ id, level, waitingSince, gamesPlayed });
 const flat = (s: { team1: string[]; team2: string[] } | null) => (s ? [...s.team1, ...s.team2].sort() : null);
@@ -155,5 +155,27 @@ describe("check-in window and removal", () => {
     expect(canRemovePlayer(matches, "b")).toBe(false);
     expect(canRemovePlayer(matches, "c")).toBe(false);
     expect(canRemovePlayer(matches, "z")).toBe(true);
+  });
+});
+
+describe("場地排法", () => {
+  it("只列出會讓排數變少的每排面數", () => {
+    expect(courtLayoutOptions(4)).toEqual([
+      { cols: 1, rows: 4 },
+      { cols: 2, rows: 2 },
+      { cols: 3, rows: 2 },
+      { cols: 4, rows: 1 },
+    ].filter((o, i, a) => i === 0 || a[i - 1].rows !== o.rows));
+    expect(courtLayoutOptions(6).map((o) => `${o.rows}×${o.cols}`)).toEqual(["6×1", "3×2", "2×3", "1×6"]);
+    expect(courtLayoutOptions(9).map((o) => `${o.rows}×${o.cols}`)).toEqual(["9×1", "5×2", "3×3", "2×5"]);
+    expect(courtLayoutOptions(1)).toEqual([{ cols: 1, rows: 1 }]);
+  });
+
+  it("不合法的每排面數改成自動或夾在範圍內", () => {
+    expect(normalizeCourtCols(null, 4)).toBeNull();
+    expect(normalizeCourtCols(0, 4)).toBeNull();
+    expect(normalizeCourtCols(3, 2)).toBe(2);
+    expect(normalizeCourtCols(9, 12)).toBe(6);
+    expect(normalizeCourtCols(2, 4)).toBe(2);
   });
 });

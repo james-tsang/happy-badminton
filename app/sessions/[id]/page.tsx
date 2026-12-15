@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import ActionForm from "@/components/ActionForm";
 import Avatar from "@/components/Avatar";
 import CopyButton from "@/components/CopyButton";
+import FeeFields from "@/components/FeeFields";
 import { RegChip } from "@/components/SessionRow";
 import SubmitButton from "@/components/SubmitButton";
 import { effectiveLevel, formatLevelRange } from "@/lib/level";
@@ -22,6 +23,7 @@ import {
   registerAction,
   removeAction,
   rescheduleAction,
+  sessionFeeAction,
 } from "../actions";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof sessionDetail>>>;
@@ -278,6 +280,25 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           <p className="small muted">只影響這一場。人數調高會自動遞補候補；調低不會把已正取的人降回候補。</p>
           <SubmitButton className="btn secondary">儲存</SubmitButton>
         </ActionForm>
+      )}
+
+      {live && can(membership, "edit_schedules") && (
+        <details className="advanced">
+          <summary>改這一場的收費{s.feeCustomized ? "（已單獨設定）" : ""}</summary>
+          <div className="stack">
+            <ActionForm action={sessionFeeAction} className="stack">
+              <input type="hidden" name="sessionId" value={id} />
+              <FeeFields d={s} />
+              <p className="small muted">
+                只改這一場。改過之後，固定時段再改收費也不會蓋掉這一場。
+              </p>
+              <SubmitButton className="btn secondary">儲存這一場的收費</SubmitButton>
+            </ActionForm>
+            {s.feeCustomized && s.scheduleId && (
+              <Btn action={sessionFeeAction} sessionId={id} extra={{ reset: "1" }} label="改回跟固定時段一樣" cls="btn ghost" />
+            )}
+          </div>
+        </details>
       )}
 
       {live && can(membership, "edit_schedules") && (

@@ -152,6 +152,28 @@ export function normalizeCourtOrder(order: readonly number[] | null | undefined,
   return out;
 }
 
+export const MAX_COURT_COLS = 6;
+
+/**
+ * 場地排法選項（每排幾面）。只列出會讓排數變少的欄數，
+ * 例如 6 面場：每排 1、2、3、6 面（每排 4、5 面還是 2 排，多餘）。
+ */
+export function courtLayoutOptions(courts: number): { cols: number; rows: number }[] {
+  const out: { cols: number; rows: number }[] = [];
+  for (let cols = 1; cols <= Math.min(courts, MAX_COURT_COLS); cols++) {
+    const rows = Math.ceil(courts / cols);
+    if (out.length && out[out.length - 1].rows === rows) continue;
+    out.push({ cols, rows });
+  }
+  return out;
+}
+
+/** 存下來的每排面數不合法（超過場數或上限）時改成自動 */
+export function normalizeCourtCols(cols: number | null | undefined, courts: number): number | null {
+  if (cols == null || !Number.isInteger(cols) || cols < 1) return null;
+  return Math.min(cols, courts, MAX_COURT_COLS);
+}
+
 /** 把某個場地卡片移到另一個場地卡片的位置 */
 export function moveCourtInOrder(order: readonly number[], court: number, toCourt: number): number[] {
   const from = order.indexOf(court);

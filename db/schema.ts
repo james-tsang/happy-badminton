@@ -250,10 +250,14 @@ export const sessions = pgTable(
     levelMax: smallint("level_max"),
     status: sessionStatusEnum("status").notNull().default("scheduled"),
     customized: boolean("customized").notNull().default(false), // 單場調整過，不跟著固定時段更新
+    // 單場改過收費方式；沒改過的場次在固定時段改收費時會一起更新（已開始的場次不動）
+    feeCustomized: boolean("fee_customized").notNull().default(false),
     boardToken: text("board_token").unique(),
     boardFormat: matchFormatEnum("board_format").notNull().default("doubles"),
     // 白板上場地卡片的排列順序（場號陣列），照球館實際位置排；null 表示 1、2、3…
     courtOrder: smallint("court_order").array(),
+    // 白板上場地每排幾面；null 表示依螢幕寬度自動
+    courtCols: smallint("court_cols"),
     finalizedAt: timestamp("finalized_at", { withTimezone: true }), // 結束後清理完成
     createdAt: createdAt(),
   },

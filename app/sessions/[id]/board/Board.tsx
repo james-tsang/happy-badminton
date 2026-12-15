@@ -19,7 +19,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { createClient } from "@supabase/supabase-js";
-import { announcement, canRemovePlayer, deriveBoard, describeStatus, isFull, moveCourtInOrder, type BoardMatch } from "@/lib/board/state";
+import { announcement, canRemovePlayer, courtLayoutOptions, deriveBoard, describeStatus, isFull, moveCourtInOrder, type BoardMatch } from "@/lib/board/state";
 import { teamSize } from "@/lib/board/suggest";
 import type { BoardOp, BoardState } from "@/lib/server/board";
 import { formatClock } from "@/lib/time";
@@ -173,6 +173,11 @@ export default function Board({
     },
     [id, refresh],
   );
+
+  const setCourtCols = (cols: number | null) => {
+    setBoard({ ...board, courtCols: cols });
+    send({ op: "courtCols", cols });
+  };
 
   // 即時同步：Supabase Realtime 廣播通知重新抓；沒設定就定時輪詢
   useEffect(() => {
@@ -451,7 +456,25 @@ export default function Board({
             <h2>進行中</h2>
             {canEdit && <span className="small muted">拖「⠿ 號場」可以照球館位置排</span>}
           </div>
-          <div className="courts">
+          {canEdit && board.courts > 1 && (
+            <div className="row court-layout">
+              <span className="small muted">排法（排×每排面數）</span>
+              <div className="segmented" role="group" aria-label="場地排法">
+                <button type="button" aria-pressed={board.courtCols == null} onClick={() => setCourtCols(null)}>
+                  自動
+                </button>
+                {courtLayoutOptions(board.courts).map(({ rows, cols }) => (
+                  <button key={cols} type="button" aria-pressed={board.courtCols === cols} onClick={() => setCourtCols(cols)}>
+                    {rows}×{cols}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div
+            className={board.courtCols ? "courts fixed-cols" : "courts"}
+            style={board.courtCols ? { gridTemplateColumns: `repeat(${board.courtCols}, minmax(0, 1fr))` } : undefined}
+          >
             {board.courtOrder.map((court) => {
               const m = view.courts[court - 1];
               return (

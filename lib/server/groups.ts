@@ -19,6 +19,21 @@ export async function findOrCreateVenue(name: string, address: string | null) {
   return row;
 }
 
+/** 收費欄位（FeeFields 送出的表單） */
+export function parseFeeForm(fd: FormData) {
+  return normalizeFee({
+    feeType: oneOf(fd, "feeType", FEE_TYPES, "flat"),
+    feeAmount: int(fd, "feeAmount"),
+    feeMale: int(fd, "feeMale"),
+    feeFemale: int(fd, "feeFemale"),
+    feeCourt: int(fd, "feeCourt"),
+    feeShuttle: int(fd, "feeShuttle"),
+    shuttleCount: int(fd, "shuttleCount"),
+    shuttleGrade: str(fd, "shuttleGrade"),
+    feeNote: str(fd, "feeNote"),
+  });
+}
+
 export function parseScheduleForm(fd: FormData) {
   const weekday = int(fd, "weekday");
   const startTime = str(fd, "startTime");
@@ -61,17 +76,7 @@ export function parseScheduleForm(fd: FormData) {
       batchOffsets,
       cancelDeadlineHours: int(fd, "cancelDeadlineHours"),
       waitlistMode: oneOf(fd, "waitlistMode", ["auto", "manual"] as const, "auto"),
-      ...normalizeFee({
-        feeType: oneOf(fd, "feeType", FEE_TYPES, "flat"),
-        feeAmount: int(fd, "feeAmount"),
-        feeMale: int(fd, "feeMale"),
-        feeFemale: int(fd, "feeFemale"),
-        feeCourt: int(fd, "feeCourt"),
-        feeShuttle: int(fd, "feeShuttle"),
-        shuttleCount: int(fd, "shuttleCount"),
-        shuttleGrade: str(fd, "shuttleGrade"),
-        feeNote: str(fd, "feeNote"),
-      }),
+      ...parseFeeForm(fd),
       levelMin,
       levelMax,
       beginnerFriendly: bool(fd, "beginnerFriendly"),

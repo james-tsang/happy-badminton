@@ -10,7 +10,7 @@ vi.mock("@/auth", () => ({ auth: async () => null }));
 const { db } = await import("@/db");
 const schema = await import("@/db/schema");
 const reg = await import("@/lib/server/registrations");
-const { ensureSessions, syncScheduleToSessions } = await import("@/lib/server/sessions");
+const { ensureSessions, setSessionFee, syncScheduleToSessions } = await import("@/lib/server/sessions");
 const { setFixedMembers } = await import("@/lib/server/groups");
 const { addMember, makeGroup, makeSchedule, makeSession, makeUser } = await import("./fixtures");
 const { fromTaipei } = await import("@/lib/time");
@@ -214,6 +214,34 @@ describe("固定時段與固定成員", () => {
     await syncScheduleToSessions(sched.id, now);
     const after = await db.select().from(schema.sessions).where(eq(schema.sessions.scheduleId, sched.id));
     for (const s of after) expect(s.capacity).toBe(s.id === first.id ? 4 : 10);
+  });
+
+  it("改固定時段的收費會同步到所有還沒開始的場次，單場改過收費的不動，可改回", async () => {
+    const now = new Date();
+    const sched = await makeSchedule(ctx.group.id, ctx.venue.id, { openWeekday: 6, openTime: "09:00", feeType: "flat", feeAmount: 200 });
+    await ensureSessions({ scheduleId: sched.id, now });
+    const list = (await db.select().from(schema.sessions).where(eq(schema.sessions.scheduleId, sched.id))).sort(
+      (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+    );
+    const [opened, custom, , past] = [list[0], list[1], list[2], list[3]];
+    // 第一場已開放報名、單場調整過人數：收費仍要跟著改
+    await db.update(schema.sessions).set({ registrationOpensAt: new Date(now.getTime() - 1000), customized: true }).where(eq(schema.sessions.id, opened.id));
+    // 第二場單場改過收費
+    await setSessionFee(custom.id, { feeType: "by_sex", feeAmount: null, feeMale: 300, feeFemale: 250, feeCourt: null, feeShuttle: null, shuttleCount: null, shuttleGrade: null, feeNote: null });
+    // 第四場假裝已經開始
+    await db.update(schema.sessions).set({ startsAt: new Date(now.getTime() - 60_000) }).where(eq(schema.sessions.id, past.id));
+
+    await db.update(schema.schedules).set({ feeType: "split", feeAmount: null, feeCourt: 1200, feeShuttle: 600 }).where(eq(schema.schedules.id, sched.id));
+    await syncScheduleToSessions(sched.id, now);
+    const after = new Map((await db.select().from(schema.sessions).where(eq(schema.sessions.scheduleId, sched.id))).map((s) => [s.id, s]));
+    expect(after.get(opened.id)).toMatchObject({ feeType: "split", feeCourt: 1200, feeShuttle: 600, feeAmount: null });
+    expect(after.get(custom.id)).toMatchObject({ feeType: "by_sex", feeMale: 300, feeCustomized: true });
+    expect(after.get(list[2].id)).toMatchObject({ feeType: "split", feeCourt: 1200 });
+    expect(after.get(past.id)).toMatchObject({ feeType: "flat", feeAmount: 200 });
+
+    await setSessionFee(custom.id, null);
+    const reset = await db.query.sessions.findFirst({ where: eq(schema.sessions.id, custom.id) });
+    expect(reset).toMatchObject({ feeType: "split", feeCourt: 1200, feeShuttle: 600, feeMale: null, feeCustomized: false });
   });
 
   it("收費管理批次設定固定成員：新加的人佔位或改標固定，拿掉的人保留報名", async () => {

@@ -563,6 +563,68 @@ table.plain th {
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
 
+.court-layout {
+  margin-bottom: 8px;
+}
+
+.court-layout .segmented {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.court-layout .segmented button {
+  padding: 0 10px;
+}
+
+/* 指定每排面數時，場地卡片變窄：卡片內改成上下排（A 隊、vs、B 隊） */
+.courts.fixed-cols {
+  gap: 8px;
+}
+
+.courts.fixed-cols .court {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 16px;
+}
+
+@container (max-width: 240px) {
+  .court .teams {
+    grid-template-columns: 1fr;
+  }
+  .court .vs {
+    text-align: center;
+    font-size: 11px;
+  }
+  .court .namecard {
+    min-height: 40px;
+    font-size: 13px;
+    padding: 4px 6px;
+  }
+  .court .slot {
+    min-height: 40px;
+  }
+  .court > .spread {
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+  .court > .spread .small {
+    font-size: 11px;
+  }
+  .court .group-handle {
+    font-size: 15px;
+  }
+  .court .slot-empty {
+    font-size: 11px;
+    padding: 8px !important;
+  }
+  .court .btn.small {
+    padding: 4px 8px;
+    font-size: 12px;
+    min-height: 32px;
+  }
+}
+
 .court,
 .planned {
   background: var(--card);

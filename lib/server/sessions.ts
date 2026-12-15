@@ -16,7 +16,7 @@ function snapshot(s: Schedule, startsAt: Date) {
     batchOffsets: s.batchOffsets,
     cancelDeadlineAt: cancelDeadlineAt(startsAt, s.cancelDeadlineHours),
     waitlistMode: s.waitlistMode,
-    // 每一場的費用在產生時記下，之後改固定時段的費用不影響這一場
+    // 每一場的費用在產生時記下；之後改固定時段的費用只同步到還沒開始、也沒單場改過收費的場次
     ...normalizeFee(s),
     levelMin: s.levelMin,
     levelMax: s.levelMax,
@@ -77,7 +77,11 @@ export async function seatFixedMembers(tx: Tx, sessionId: string) {
   }
 }
 
-/** 修改固定時段後，同步尚未開放報名、也沒單獨調整過的場次 */
+/**
+ * 修改固定時段後：
+ * - 尚未開放報名、也沒單獨調整過的場次，所有設定跟著改
+ * - 其他還沒開始的場次只同步收費方式（單場改過收費的除外）
+ */
 export async function syncScheduleToSessions(scheduleId: string, now = new Date()) {
   const schedule = await db.query.schedules.findFirst({ where: eq(schedules.id, scheduleId) });
   if (!schedule) return;
@@ -97,9 +101,26 @@ export async function syncScheduleToSessions(scheduleId: string, now = new Date(
     const [occ] = upcomingOccurrences(schedule, fromTaipei(day.year, day.month, day.day), 1);
     await db
       .update(sessions)
-      .set({ ...snapshot(schedule, occ.startsAt), startsAt: occ.startsAt, endsAt: occ.endsAt })
+      .set({
+        ...snapshot(schedule, occ.startsAt),
+        // 單場改過收費的保留原本的收費
+        ...(s.feeCustomized ? normalizeFee(s) : {}),
+        startsAt: occ.startsAt,
+        endsAt: occ.endsAt,
+      })
       .where(eq(sessions.id, s.id));
   }
+  await db
+    .update(sessions)
+    .set(normalizeFee(schedule))
+    .where(
+      and(
+        eq(sessions.scheduleId, scheduleId),
+        gt(sessions.startsAt, now),
+        eq(sessions.status, "scheduled"),
+        eq(sessions.feeCustomized, false),
+      ),
+    );
   if (stale.length) {
     // 尚未開放報名的場次只會有固定成員的佔位，可以安全刪除
     await db.delete(sessions).where(inArray(sessions.id, stale));
@@ -139,6 +160,21 @@ export async function createExtraSession(input: Fee & {
     })
     .returning();
   return row;
+}
+
+/** 單場修改收費方式；之後固定時段改收費不會再蓋掉這一場 */
+export async function setSessionFee(sessionId: string, fee: Fee | null) {
+  const session = await db.query.sessions.findFirst({ where: eq(sessions.id, sessionId) });
+  if (!session) throw new Error("找不到場次");
+  if (fee) {
+    await db.update(sessions).set({ ...normalizeFee(fee), feeCustomized: true }).where(eq(sessions.id, sessionId));
+    return;
+  }
+  // 改回跟固定時段一樣
+  if (!session.scheduleId) return;
+  const schedule = await db.query.schedules.findFirst({ where: eq(schedules.id, session.scheduleId) });
+  if (!schedule) return;
+  await db.update(sessions).set({ ...normalizeFee(schedule), feeCustomized: false }).where(eq(sessions.id, sessionId));
 }
 
 /** 場次結束後：刪除未開打的預排比賽，標記已結束 */

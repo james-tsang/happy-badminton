@@ -24,7 +24,7 @@ export default async function SchedulesPage({ params }: { params: Promise<{ id: 
           ＋ 新增
         </Link>
       </div>
-      <p className="small muted">修改固定時段只影響尚未開放報名的場次；已開放的場次請到場次頁單獨調整。</p>
+      <p className="small muted">修改固定時段只影響尚未開放報名的場次；收費方式例外，會同步到所有還沒開始的場次。已開放的場次要改別的設定，請到場次頁單獨調整。</p>
       {list.map(({ schedule: s, venueName }) => (
         <div key={s.id} className="card">
           <h3>

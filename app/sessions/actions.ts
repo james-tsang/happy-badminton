@@ -6,8 +6,11 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { sessions } from "@/db/schema";
 import { FormError, bool, errorMessage, int, str } from "@/lib/form";
-import { actor } from "@/lib/server/current-user";
+import { can } from "@/lib/permissions";
+import { actor, asMembership, membershipOf } from "@/lib/server/current-user";
+import { parseFeeForm } from "@/lib/server/groups";
 import * as reg from "@/lib/server/registrations";
+import { setSessionFee } from "@/lib/server/sessions";
 import { fromTaipei, parseTime } from "@/lib/time";
 
 type State = { error?: string; ok?: string } | null | undefined;
@@ -85,5 +88,21 @@ export async function rescheduleAction(_: State, fd: FormData) {
       await reg.rescheduleSession(s, u, startsAt, endsAt);
     },
     "已變更時間，已通知所有報名者",
+  );
+}
+
+/** 單場修改收費方式（或改回跟固定時段一樣） */
+export async function sessionFeeAction(_: State, fd: FormData) {
+  const reset = bool(fd, "reset");
+  return run(
+    fd,
+    async (s, u) => {
+      const session = await db.query.sessions.findFirst({ where: eq(sessions.id, s) });
+      if (!session) throw new FormError("找不到場次");
+      if (!can(asMembership(await membershipOf(session.groupId, u)), "edit_schedules")) throw new FormError("沒有權限");
+      if (session.status !== "scheduled" || session.startsAt <= new Date()) throw new FormError("場次已開始或已結束，不能改收費");
+      await setSessionFee(s, reset ? null : parseFeeForm(fd));
+    },
+    reset ? "已改回跟固定時段一樣" : "已更新這一場的收費",
   );
 }
