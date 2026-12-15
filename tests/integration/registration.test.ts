@@ -11,6 +11,7 @@ const { db } = await import("@/db");
 const schema = await import("@/db/schema");
 const reg = await import("@/lib/server/registrations");
 const { ensureSessions, syncScheduleToSessions } = await import("@/lib/server/sessions");
+const { setFixedMembers } = await import("@/lib/server/groups");
 const { addMember, makeGroup, makeSchedule, makeSession, makeUser } = await import("./fixtures");
 const { fromTaipei } = await import("@/lib/time");
 
@@ -213,5 +214,25 @@ describe("固定時段與固定成員", () => {
     await syncScheduleToSessions(sched.id, now);
     const after = await db.select().from(schema.sessions).where(eq(schema.sessions.scheduleId, sched.id));
     for (const s of after) expect(s.capacity).toBe(s.id === first.id ? 4 : 10);
+  });
+
+  it("收費管理批次設定固定成員：新加的人佔位或改標固定，拿掉的人保留報名", async () => {
+    const sched = await makeSchedule(ctx.group.id, ctx.venue.id, { capacity: 4 });
+    const [a, b, c] = await Promise.all([makeUser(), makeUser(), makeUser()]);
+    for (const u of [a, b, c]) await addMember(ctx.group.id, u.id, "member");
+    await ensureSessions({ scheduleId: sched.id });
+    const [s] = await db.select().from(schema.sessions).where(eq(schema.sessions.scheduleId, sched.id)).limit(1);
+    // c 先自己報名
+    expect(await reg.register(s.id, c.id)).toBe("confirmed");
+
+    expect(await setFixedMembers(sched.id, [a.id, b.id, c.id])).toEqual({ added: 3, removed: 0 });
+    const regs = await db.select().from(schema.registrations).where(eq(schema.registrations.sessionId, s.id));
+    expect(regs.filter((r) => r.isFixed).map((r) => r.userId).sort()).toEqual([a.id, b.id, c.id].sort());
+    expect(regs).toHaveLength(3); // c 沒有重複佔位
+
+    expect(await setFixedMembers(sched.id, [a.id])).toEqual({ added: 0, removed: 2 });
+    const after = await db.select().from(schema.registrations).where(eq(schema.registrations.sessionId, s.id));
+    expect(after.filter((r) => r.isFixed).map((r) => r.userId)).toEqual([a.id]);
+    expect(after.filter((r) => r.status === "confirmed")).toHaveLength(3); // 拿掉固定不會取消報名
   });
 });

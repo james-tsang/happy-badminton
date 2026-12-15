@@ -22,6 +22,13 @@
       "when": 1797260726661,
       "tag": "0002_lock_down_supabase_api",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797306365069,
+      "tag": "0003_board_layout_checkin_fixed_billing",
+      "breakpoints": true
     }
   ]
 }

@@ -1,12 +1,12 @@
 import "server-only";
-import { and, eq, inArray, ne, or, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { groupMembers, paymentEvents, payments, registrations, sessions, users } from "@/db/schema";
 import { FormError } from "@/lib/form";
 import { assertCan } from "@/lib/permissions";
 import { feeFor, splitPerPerson } from "@/lib/schedule";
 
-/** 收款清單：該場正取、收費方式為單次收費的人（固定成員設「不需單次收費」不列入） */
+/** 收款清單：該場正取、不是固定成員的人（固定成員不需單次收費，已繳至統一在收費管理設定） */
 export async function collectionList(sessionId: string) {
   const session = await db.query.sessions.findFirst({ where: eq(sessions.id, sessionId) });
   if (!session) return null;
@@ -26,16 +26,15 @@ export async function collectionList(sessionId: string) {
     })
     .from(registrations)
     .innerJoin(users, eq(users.id, registrations.userId))
-    .leftJoin(groupMembers, and(eq(groupMembers.userId, registrations.userId), eq(groupMembers.groupId, session.groupId)))
     .leftJoin(payments, and(eq(payments.sessionId, sessionId), eq(payments.userId, registrations.userId)))
     .where(
       and(
         eq(registrations.sessionId, sessionId),
         eq(registrations.status, "confirmed"),
-        or(isNull(groupMembers.billing), ne(groupMembers.billing, "none")),
+        eq(registrations.isFixed, false),
       ),
     );
-  // 均分：總額除以當場所有正取（包含不需單次收費的人）
+  // 均分：總額除以當場所有正取（包含固定成員）
   const [{ n: confirmedTotal }] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(registrations)

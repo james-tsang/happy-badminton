@@ -4,6 +4,7 @@ import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { fixedMembers, groupCreationCodes, groupMembers, groups, registrations, sessions, venues } from "@/db/schema";
 import { FormError, bool, int, oneOf, str } from "@/lib/form";
+import { seatFixedMembers } from "./sessions";
 import { isValidLevel } from "@/lib/level";
 import { FEE_TYPES, normalizeFee } from "@/lib/schedule";
 import { parseTime } from "@/lib/time";
@@ -118,6 +119,35 @@ export async function removeFixedMember(scheduleId: string, userId: string) {
     )
     .returning({ sessionId: registrations.sessionId });
   return affected.map((a) => a.sessionId);
+}
+
+/**
+ * 一次設定某個固定時段的固定成員：新加入的在未來場次自動佔位，
+ * 拿掉的保留報名但不再算固定（也就不再免單次收費）
+ */
+export async function setFixedMembers(scheduleId: string, userIds: string[]) {
+  const current = await db.select({ userId: fixedMembers.userId }).from(fixedMembers).where(eq(fixedMembers.scheduleId, scheduleId));
+  const have = new Set(current.map((c) => c.userId));
+  const want = new Set(userIds);
+  const added = [...want].filter((u) => !have.has(u));
+  const removed = [...have].filter((u) => !want.has(u));
+  if (added.length) {
+    await db.insert(fixedMembers).values(added.map((userId) => ({ scheduleId, userId }))).onConflictDoNothing();
+    const future = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.scheduleId, scheduleId), gt(sessions.startsAt, new Date()), eq(sessions.status, "scheduled")));
+    for (const f of future) {
+      // 已經報名的人改標成固定；還沒報名的自動佔位
+      await db
+        .update(registrations)
+        .set({ isFixed: true })
+        .where(and(eq(registrations.sessionId, f.id), inArray(registrations.userId, added)));
+      await db.transaction((tx) => seatFixedMembers(tx, f.id));
+    }
+  }
+  for (const u of removed) await removeFixedMember(scheduleId, u);
+  return { added: added.length, removed: removed.length };
 }
 
 export async function groupWithMembership(groupId: string, userId: string | null | undefined) {

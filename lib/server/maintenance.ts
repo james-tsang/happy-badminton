@@ -1,9 +1,9 @@
 import "server-only";
 import { and, eq, isNull, lt } from "drizzle-orm";
 import { db } from "@/db";
-import { authIdentities, groupMembers, groups, identityFingerprints, users } from "@/db/schema";
+import { authIdentities, groupMembers, groups, identityFingerprints, schedules, users } from "@/db/schema";
 import { can } from "@/lib/permissions";
-import { addDays, formatDate, taipeiDateString } from "@/lib/time";
+import { WEEKDAYS, addDays, formatDate, taipeiDateString } from "@/lib/time";
 import { identityFingerprint } from "./accounts";
 import { notify } from "./notifications";
 import { removeAvatars } from "./storage";
@@ -53,25 +53,24 @@ export async function purgeDeletedAccounts(now = new Date()) {
   return due.length;
 }
 
-/** 「已繳至」7 天後到期：通知團主 */
+/** 固定成員「已繳至」7 天後到期：通知團主與有收款權限的幹部 */
 export async function remindPaidUntil(now = new Date()) {
   const target = taipeiDateString(addDays(now, 7));
   const rows = await db
-    .select({ groupId: groupMembers.groupId, ownerId: groups.ownerId, groupName: groups.name, nickname: users.nickname })
-    .from(groupMembers)
-    .innerJoin(groups, eq(groups.id, groupMembers.groupId))
-    .innerJoin(users, eq(users.id, groupMembers.userId))
-    .where(and(eq(groupMembers.paidUntil, target), isNull(groups.dissolvedAt)));
-  const byGroup = new Map<string, typeof rows>();
-  for (const r of rows) byGroup.set(r.groupId, [...(byGroup.get(r.groupId) ?? []), r]);
-  for (const [groupId, list] of byGroup)
+    .select({ schedule: schedules, groupName: groups.name })
+    .from(schedules)
+    .innerJoin(groups, eq(groups.id, schedules.groupId))
+    .where(and(eq(schedules.fixedPaidUntil, target), eq(schedules.active, true), isNull(groups.dissolvedAt)));
+  for (const { schedule: s, groupName } of rows) {
+    const staff = await db.select().from(groupMembers).where(eq(groupMembers.groupId, s.groupId));
     await notify({
-      userIds: [list[0].ownerId],
+      userIds: staff.filter((m) => can(m, "mark_payment")).map((m) => m.userId),
       type: "paid_until_expiring",
-      title: `${list[0].groupName}：${list.length} 位成員的繳費快到期`,
-      body: `${list.map((r) => r.nickname).join("、")} 已繳至 ${target}`,
-      link: `/groups/${groupId}/manage/members`,
+      title: `${groupName}：每週${WEEKDAYS[s.weekday]}的固定成員繳費快到期`,
+      body: `已繳至 ${target}`,
+      link: `/groups/${s.groupId}/manage/billing`,
     });
+  }
 }
 
 /** 場次結束後列出未標記付款的人，提醒團主檢查（不自動記信用紀錄） */

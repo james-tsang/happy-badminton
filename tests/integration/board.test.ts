@@ -173,9 +173,9 @@ describe("排點流程", () => {
 });
 
 describe("收款", () => {
-  it("只列單次收費的正取；標記與改回都留紀錄", async () => {
+  it("只列單次臨打的正取（固定成員不列入）；標記與改回都留紀錄", async () => {
     const [a, b] = c.players;
-    await db.update(schema.groupMembers).set({ billing: "none" }).where(eq(schema.groupMembers.userId, b.id));
+    await db.update(schema.registrations).set({ isFixed: true }).where(eq(schema.registrations.userId, b.id));
     const data = await collectionList(c.session.id);
     expect(data!.list.some((r) => r.userId === b.id)).toBe(false);
     expect(data!.list.find((r) => r.userId === a.id)?.due).toBe(250);
@@ -184,7 +184,7 @@ describe("收款", () => {
     await markPayments({ sessionId: c.session.id, actorId: c.owner.id, userIds: [a.id, b.id], status: "paid", method: "cash" });
     await markPayments({ sessionId: c.session.id, actorId: c.owner.id, userIds: [a.id], status: "unpaid", method: null });
     const pays = await db.select().from(schema.payments).where(eq(schema.payments.sessionId, c.session.id));
-    expect(pays).toHaveLength(1); // b 不需單次收費，被略過
+    expect(pays).toHaveLength(1); // b 是固定成員，被略過
     expect(pays[0].status).toBe("unpaid");
     const hist = await paymentHistory(c.session.id);
     expect(hist.map((h) => `${h.from}>${h.to}`)).toEqual(["unpaid>paid", "paid>unpaid"]);

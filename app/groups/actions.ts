@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { fixedMembers, groupMembers, groups, schedules, sessions } from "@/db/schema";
+import { groupMembers, groups, schedules, sessions } from "@/db/schema";
 import { FormError, bool, errorMessage, int, oneOf, str } from "@/lib/form";
 import { isValidLevel } from "@/lib/level";
 import { assertCan, isStaffPermission, type Action } from "@/lib/permissions";
@@ -14,10 +14,10 @@ import {
   findOrCreateVenue,
   newInviteToken,
   parseScheduleForm,
-  removeFixedMember,
+  setFixedMembers,
 } from "@/lib/server/groups";
 import { notify } from "@/lib/server/notifications";
-import { createExtraSession, ensureSessions, seatFixedMembers, syncScheduleToSessions } from "@/lib/server/sessions";
+import { createExtraSession, ensureSessions, syncScheduleToSessions } from "@/lib/server/sessions";
 import { fromTaipei, parseTime } from "@/lib/time";
 
 type State = { error?: string; ok?: string } | null | undefined;
@@ -163,33 +163,16 @@ export async function setMemberRole(_: State, fd: FormData): Promise<State> {
   }
 }
 
-/** 團內等級（需「編輯成員等級」權限） */
-export async function setMemberLevel(_: State, fd: FormData): Promise<State> {
+/** 團內等級與備註（需「編輯成員等級」權限） */
+export async function setMemberProfile(_: State, fd: FormData): Promise<State> {
   try {
     const { group } = await ctx(gid(fd), "edit_member_level");
     const m = await targetMember(group.id, str(fd, "memberId")!);
     const level = int(fd, "groupLevel");
     if (level != null && !isValidLevel(level)) throw new FormError("等級不正確");
-    await db.update(groupMembers).set({ groupLevel: level }).where(eq(groupMembers.id, m.id));
-    revalidatePath(`/groups/${group.id}/manage/members`);
-    return { ok: "已更新等級" };
-  } catch (e) {
-    return { error: errorMessage(e) };
-  }
-}
-
-/** 收費方式、已繳至、團主備註（需「標記付款」權限） */
-export async function setMemberBilling(_: State, fd: FormData): Promise<State> {
-  try {
-    const { group } = await ctx(gid(fd), "mark_payment");
-    const m = await targetMember(group.id, str(fd, "memberId")!);
     await db
       .update(groupMembers)
-      .set({
-        billing: oneOf(fd, "billing", ["per_session", "none"] as const, m.billing),
-        paidUntil: str(fd, "paidUntil"),
-        ownerNote: str(fd, "ownerNote"),
-      })
+      .set({ groupLevel: level, ownerNote: str(fd, "ownerNote") })
       .where(eq(groupMembers.id, m.id));
     revalidatePath(`/groups/${group.id}/manage/members`);
     return { ok: "已儲存" };
@@ -198,30 +181,23 @@ export async function setMemberBilling(_: State, fd: FormData): Promise<State> {
   }
 }
 
-/** 固定成員（依時段分別設定，只有團主） */
-export async function setFixedMember(_: State, fd: FormData): Promise<State> {
+/** 收費管理：某個固定時段的已繳至（統一）與固定成員（需「標記付款」權限） */
+export async function saveScheduleBilling(_: State, fd: FormData): Promise<State> {
   try {
-    const { group } = await ctx(gid(fd), "edit_schedules");
-    const m = await targetMember(group.id, str(fd, "memberId")!);
-    const groupSchedules = await db.query.schedules.findMany({ where: eq(schedules.groupId, group.id) });
-    const wanted = new Set(fd.getAll("scheduleIds").map(String));
-    for (const s of groupSchedules) {
-      const isFixed = await db.query.fixedMembers.findFirst({
-        where: and(eq(fixedMembers.scheduleId, s.id), eq(fixedMembers.userId, m.userId)),
-      });
-      if (wanted.has(s.id) && !isFixed) {
-        await db.insert(fixedMembers).values({ scheduleId: s.id, userId: m.userId });
-        const future = await db
-          .select({ id: sessions.id })
-          .from(sessions)
-          .where(and(eq(sessions.scheduleId, s.id), gt(sessions.startsAt, new Date()), eq(sessions.status, "scheduled")));
-        for (const f of future) await db.transaction((tx) => seatFixedMembers(tx, f.id));
-      } else if (!wanted.has(s.id) && isFixed) {
-        await removeFixedMember(s.id, m.userId);
-      }
-    }
-    revalidatePath(`/groups/${group.id}/manage/members`);
-    return { ok: "已更新固定成員" };
+    const { group } = await ctx(gid(fd), "mark_payment");
+    const scheduleId = str(fd, "scheduleId")!;
+    const schedule = await db.query.schedules.findFirst({ where: and(eq(schedules.id, scheduleId), eq(schedules.groupId, group.id)) });
+    if (!schedule) throw new FormError("找不到固定時段");
+    const paidUntil = str(fd, "fixedPaidUntil");
+    if (paidUntil && !/^\d{4}-\d{2}-\d{2}$/.test(paidUntil)) throw new FormError("日期格式不正確");
+    // 只接受這個團的成員
+    const members = await db.select({ userId: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, group.id));
+    const valid = new Set(members.map((m) => m.userId));
+    const userIds = fd.getAll("userIds").map(String).filter((u) => valid.has(u));
+    await db.update(schedules).set({ fixedPaidUntil: paidUntil }).where(eq(schedules.id, schedule.id));
+    const { added, removed } = await setFixedMembers(schedule.id, userIds);
+    revalidatePath(`/groups/${group.id}/manage/billing`);
+    return { ok: `已儲存${added || removed ? `（新增 ${added} 位、移除 ${removed} 位固定成員）` : ""}` };
   } catch (e) {
     return { error: errorMessage(e) };
   }

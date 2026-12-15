@@ -10,20 +10,12 @@ import { effectiveLevel } from "@/lib/level";
 import { STAFF_PERMISSIONS, can } from "@/lib/permissions";
 import { canSee } from "@/lib/privacy";
 import { WEEKDAYS } from "@/lib/time";
-import { setFixedMember, setMemberBilling, setMemberLevel, setMemberRole } from "@/app/groups/actions";
+import { setMemberProfile, setMemberRole } from "@/app/groups/actions";
 import { requireManage } from "../guard";
 
 export const metadata = { title: "成員管理" };
 
 const ROLE_LABEL = { owner: "團主", staff: "幹部", member: "一般成員", external: "外部" } as const;
-
-function paidUntilState(paidUntil: string | null) {
-  if (!paidUntil) return null;
-  const days = (new Date(`${paidUntil}T23:59:59+08:00`).getTime() - Date.now()) / 86_400_000;
-  if (days < 0) return { cls: "chip warn", text: `已繳至 ${paidUntil}（已到期）` };
-  if (days <= 7) return { cls: "chip warn", text: `已繳至 ${paidUntil}（快到期）` };
-  return { cls: "chip", text: `已繳至 ${paidUntil}` };
-}
 
 export default async function MembersPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string }> }) {
   const { id } = await params;
@@ -31,8 +23,6 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
   const { membership } = await requireManage(id);
   const canRole = can(membership, "set_staff_permissions");
   const canLevel = can(membership, "edit_member_level");
-  const canBilling = can(membership, "mark_payment");
-  const canFixed = can(membership, "edit_schedules");
 
   const rows = await db
     .select({ m: groupMembers, u: users })
@@ -50,7 +40,12 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
   const fixed = scheds.length
     ? await db.select().from(fixedMembers).innerJoin(schedules, eq(schedules.id, fixedMembers.scheduleId)).where(eq(schedules.groupId, id))
     : [];
-  const fixedOf = (userId: string) => new Set(fixed.filter((f) => f.fixed_members.userId === userId).map((f) => f.fixed_members.scheduleId));
+  // 只顯示，不在這裡改：固定成員與收費統一在「收費管理」
+  const fixedLabel = (userId: string) =>
+    scheds
+      .filter((sc) => fixed.some((f) => f.fixed_members.userId === userId && f.fixed_members.scheduleId === sc.id))
+      .map((sc) => `週${WEEKDAYS[sc.weekday]}`)
+      .join("、");
 
   return (
     <main className="page">
@@ -62,13 +57,14 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
         <input className="input" name="q" defaultValue={q} placeholder="搜尋暱稱或姓名" style={{ flex: 1 }} />
         <button className="btn secondary">搜尋</button>
       </form>
-      <p className="small muted">共 {rows.length} 人</p>
+      <p className="small muted">
+        共 {rows.length} 人。固定成員與收費請到<Link href={`/groups/${id}/manage/billing`}>收費管理</Link>。
+      </p>
 
       <div className="stack">
         {rows.map(({ m, u }) => {
           const level = effectiveLevel(m.groupLevel, u.selfLevel);
-          const paid = paidUntilState(m.paidUntil);
-          const myFixed = fixedOf(u.id);
+          const fixedOn = fixedLabel(u.id);
           return (
             <details key={m.id} className="card">
               <summary className="row" style={{ cursor: "pointer", listStyle: "none" }}>
@@ -82,14 +78,12 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
                     <span>{level ? `${level} 級` : "未填等級"}</span>
                     {u.sex && <span>{u.sex === "male" ? "男" : "女"}</span>}
                     <span>出席 {m.attendanceCount} 次</span>
-                    {myFixed.size > 0 && <span>固定成員</span>}
-                    {m.billing === "none" && <span>不需單次收費</span>}
+                    {fixedOn && <span>固定成員（{fixedOn}）</span>}
                   </div>
                 </div>
                 <span className={m.role === "owner" || m.role === "staff" ? "chip dark" : "chip"}>{ROLE_LABEL[m.role]}</span>
               </summary>
 
-              {paid && <span className={paid.cls}>{paid.text}</span>}
               {m.ownerNote && <p className="small notice">備註：{m.ownerNote}</p>}
 
               {canRole && m.role !== "owner" && (
@@ -118,55 +112,18 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
               )}
 
               {canLevel && (
-                <ActionForm action={setMemberLevel} className="row">
+                <ActionForm action={setMemberProfile} className="stack">
                   <input type="hidden" name="groupId" value={id} />
                   <input type="hidden" name="memberId" value={m.id} />
-                  <div style={{ flex: 1 }}>
-                    <LevelSelect name="groupLevel" defaultValue={m.groupLevel} allowEmpty emptyLabel={`團內等級：沿用自評（${u.selfLevel ?? "-"}）`} />
-                  </div>
-                  <SubmitButton className="btn small secondary">儲存等級</SubmitButton>
-                </ActionForm>
-              )}
-
-              {canBilling && (
-                <ActionForm action={setMemberBilling} className="stack">
-                  <input type="hidden" name="groupId" value={id} />
-                  <input type="hidden" name="memberId" value={m.id} />
-                  <div className="grid-2">
-                    <label className="field">
-                      <span className="small">收費方式</span>
-                      <select className="input" name="billing" defaultValue={m.billing}>
-                        <option value="per_session">單次收費</option>
-                        <option value="none">不需單次收費</option>
-                      </select>
-                    </label>
-                    <label className="field">
-                      <span className="small">已繳至</span>
-                      <input className="input" type="date" name="paidUntil" defaultValue={m.paidUntil ?? ""} />
-                    </label>
-                  </div>
                   <label className="field">
-                    <span className="small">團主備註（僅團主與幹部可見）</span>
-                    <input className="input" name="ownerNote" defaultValue={m.ownerNote ?? ""} />
+                    <span className="small">團內等級</span>
+                    <LevelSelect name="groupLevel" defaultValue={m.groupLevel} allowEmpty emptyLabel={`沿用自評（${u.selfLevel ?? "-"} 級）`} />
                   </label>
-                  <SubmitButton className="btn small secondary">儲存收費</SubmitButton>
-                </ActionForm>
-              )}
-
-              {canFixed && scheds.length > 0 && (
-                <ActionForm action={setFixedMember} className="stack">
-                  <input type="hidden" name="groupId" value={id} />
-                  <input type="hidden" name="memberId" value={m.id} />
-                  <span className="small" style={{ fontWeight: 700 }}>
-                    固定成員（自動佔用該時段每一場的正取）
-                  </span>
-                  {scheds.map((s) => (
-                    <label key={s.id} className="check small">
-                      <input type="checkbox" name="scheduleIds" value={s.id} defaultChecked={myFixed.has(s.id)} />
-                      每週{WEEKDAYS[s.weekday]} {s.startTime.slice(0, 5)}
-                    </label>
-                  ))}
-                  <SubmitButton className="btn small secondary">儲存固定成員</SubmitButton>
+                  <label className="field">
+                    <span className="small">備註（只有團主與幹部看得到）</span>
+                    <input className="input" name="ownerNote" defaultValue={m.ownerNote ?? ""} maxLength={200} />
+                  </label>
+                  <SubmitButton className="btn small secondary">儲存</SubmitButton>
                 </ActionForm>
               )}
             </details>

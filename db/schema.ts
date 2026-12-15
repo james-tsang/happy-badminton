@@ -131,6 +131,8 @@ export const groups = pgTable("groups", {
   inviteMaxUses: integer("invite_max_uses"),
   inviteUses: integer("invite_uses").notNull().default(0),
   boardQueueSize: smallint("board_queue_size").notNull().default(4), // 預排區組數
+  // 成員自己報到：開打前幾分鐘開放；null 表示隨時（幹部代為簽到不受限）
+  checkInOpensMinutes: smallint("check_in_opens_minutes").default(60),
   suggestionMode: suggestionModeEnum("suggestion_mode").notNull().default("similar"),
   // 第二期以後的進階設定（轉正規則、汰除、顏色標籤、Rank…）
   advanced: jsonb("advanced").$type<Record<string, unknown>>().notNull().default({}),
@@ -147,6 +149,7 @@ export const groupMembers = pgTable(
     role: memberRoleEnum("role").notNull().default("external"),
     permissions: text("permissions").array().notNull().default(sql`'{}'::text[]`),
     groupLevel: smallint("group_level"),
+    // 已不使用：收費改由固定時段管理（固定成員＝不需單次收費、已繳至統一設在時段上）。之後的 migration 再刪
     billing: billingEnum("billing").notNull().default("per_session"),
     paidUntil: date("paid_until"),
     ownerNote: text("owner_note"),
@@ -198,6 +201,8 @@ export const schedules = pgTable(
     levelMax: smallint("level_max"),
     beginnerFriendly: boolean("beginner_friendly").notNull().default(false),
     genderFriendly: boolean("gender_friendly").notNull().default(false),
+    // 固定成員（不需單次收費）統一的已繳至日期
+    fixedPaidUntil: date("fixed_paid_until"),
     active: boolean("active").notNull().default(true),
     createdAt: createdAt(),
   },
@@ -247,6 +252,8 @@ export const sessions = pgTable(
     customized: boolean("customized").notNull().default(false), // 單場調整過，不跟著固定時段更新
     boardToken: text("board_token").unique(),
     boardFormat: matchFormatEnum("board_format").notNull().default("doubles"),
+    // 白板上場地卡片的排列順序（場號陣列），照球館實際位置排；null 表示 1、2、3…
+    courtOrder: smallint("court_order").array(),
     finalizedAt: timestamp("finalized_at", { withTimezone: true }), // 結束後清理完成
     createdAt: createdAt(),
   },
