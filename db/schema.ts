@@ -258,6 +258,8 @@ export const sessions = pgTable(
     courtOrder: smallint("court_order").array(),
     // 白板上場地每排幾面；null 表示依螢幕寬度自動
     courtCols: smallint("court_cols"),
+    // 白板上各場地的名稱（依場號排）；球館場號不是 1、2、3 時用，空字串表示用預設「N 號場」
+    courtNames: text("court_names").array(),
     finalizedAt: timestamp("finalized_at", { withTimezone: true }), // 結束後清理完成
     createdAt: createdAt(),
   },

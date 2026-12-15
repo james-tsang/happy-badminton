@@ -46,8 +46,28 @@ export const STATUS_LABEL = {
   left: "已離開",
 } as const;
 
-export function describeStatus(s: PlayerStatus): string {
-  if (s.kind === "playing") return `在場上・${s.court} 號場`;
+export const MAX_COURT_NAME = 10;
+
+/**
+ * 場地顯示名稱。球館的場號不一定是 1、2、3（可能是 5–8 或 A–D），幹部可以自己取名：
+ * 沒填 → 「3 號場」；填數字 → 「7 號場」；結尾已經有「場」→ 原樣；其他 → 「A 場」
+ */
+export function courtLabel(court: number, names?: readonly (string | null)[] | null): string {
+  const name = names?.[court - 1]?.trim();
+  if (!name) return `${court} 號場`;
+  if (/^\d+$/.test(name)) return `${name} 號場`;
+  if (name.endsWith("場")) return name;
+  return `${name} 場`;
+}
+
+/** 場地名稱整理成剛好 courts 個，去頭尾空白、太長截斷；全部沒填回傳 null */
+export function normalizeCourtNames(names: readonly (string | null)[] | null | undefined, courts: number): string[] | null {
+  const out = Array.from({ length: courts }, (_, i) => (names?.[i] ?? "").trim().slice(0, MAX_COURT_NAME));
+  return out.some(Boolean) ? out : null;
+}
+
+export function describeStatus(s: PlayerStatus, courtNames?: readonly (string | null)[] | null): string {
+  if (s.kind === "playing") return `在場上・${courtLabel(s.court, courtNames)}`;
   if (s.kind === "planned") return `預排第 ${s.group} 組`;
   return STATUS_LABEL[s.kind];
 }
@@ -137,8 +157,8 @@ export function pastMatches(matches: readonly BoardMatch[]): PastMatch[] {
 }
 
 /** 語音播報文字：「2 號場：小明、阿華，對小美、大雄」 */
-export function announcement(court: number, team1: string[], team2: string[]): string {
-  return `${court} 號場：${team1.join("、")}，對${team2.join("、")}`;
+export function announcement(court: number, team1: string[], team2: string[], courtNames?: readonly (string | null)[] | null): string {
+  return `${courtLabel(court, courtNames)}：${team1.join("、")}，對${team2.join("、")}`;
 }
 
 /**

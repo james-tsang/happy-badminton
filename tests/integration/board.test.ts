@@ -236,6 +236,20 @@ describe("簽到、取消簽到與場地排法", () => {
     const other = await makeSession(c.session.groupId, c.session.venueId, { courts: 2 });
     expect((await board.loadBoard(other.id, await board.boardAccess(other.id, c.owner.id))).courtOrder).toEqual([1, 2]);
   });
+
+  it("場地名稱可以自訂，下一場沿用；全部清空後不再沿用；成員不能改", async () => {
+    await db.update(schema.sessions).set({ courts: 3 }).where(eq(schema.sessions.id, c.session.id));
+    await expect(op({ op: "courtNames", names: ["A"] }, c.players[0].id)).rejects.toThrow("排點權限");
+    await op({ op: "courtNames", names: ["5", " 6 ", "7", "多的"] });
+    expect((await state()).s.courtNames).toEqual(["5", "6", "7"]);
+
+    const next = await makeSession(c.session.groupId, c.session.venueId, { courts: 3, startsAt: new Date(Date.now() + 7 * 86_400_000) });
+    const load = async (id: string) => board.loadBoard(id, await board.boardAccess(id, c.owner.id));
+    expect((await load(next.id)).courtNames).toEqual(["5", "6", "7"]);
+
+    await board.applyBoardOp(next.id, c.owner.id, { op: "courtNames", names: ["", "", ""] });
+    expect((await load(next.id)).courtNames).toBeNull();
+  });
 });
 
 describe("收款", () => {

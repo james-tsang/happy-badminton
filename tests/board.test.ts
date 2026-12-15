@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { suggestGroup, type PoolPlayer } from "@/lib/board/suggest";
-import { announcement, autoStartCandidate, deriveBoard, type BoardMatch, type BoardPlayer, courtLayoutOptions, normalizeCourtCols } from "@/lib/board/state";
+import { announcement, autoStartCandidate, deriveBoard, type BoardMatch, type BoardPlayer, courtLabel, courtLayoutOptions, describeStatus, normalizeCourtCols, normalizeCourtNames } from "@/lib/board/state";
 
 const p = (id: string, level: number | null, waitingSince: number, gamesPlayed = 0): PoolPlayer => ({ id, level, waitingSince, gamesPlayed });
 const flat = (s: { team1: string[]; team2: string[] } | null) => (s ? [...s.team1, ...s.team2].sort() : null);
@@ -177,5 +177,24 @@ describe("場地排法", () => {
     expect(normalizeCourtCols(3, 2)).toBe(2);
     expect(normalizeCourtCols(9, 12)).toBe(6);
     expect(normalizeCourtCols(2, 4)).toBe(2);
+  });
+});
+
+describe("場地名稱", () => {
+  it("沒填用場號，數字加「號場」，已經有「場」字不重複，其他加「場」", () => {
+    expect(courtLabel(2)).toBe("2 號場");
+    expect(courtLabel(2, ["", "  "])).toBe("2 號場");
+    expect(courtLabel(1, ["7"])).toBe("7 號場");
+    expect(courtLabel(1, ["A"])).toBe("A 場");
+    expect(courtLabel(1, ["中間場"])).toBe("中間場");
+    expect(describeStatus({ kind: "playing", court: 2 }, ["5", "6"])).toBe("在場上・6 號場");
+  });
+
+  it("整理成剛好場數個，全空回傳 null", () => {
+    expect(normalizeCourtNames([" A ", "B", "C"], 2)).toEqual(["A", "B"]);
+    expect(normalizeCourtNames(["A"], 3)).toEqual(["A", "", ""]);
+    expect(normalizeCourtNames(["", " "], 2)).toBeNull();
+    expect(normalizeCourtNames(null, 2)).toBeNull();
+    expect(normalizeCourtNames(["很長很長很長很長很長很長"], 1)).toEqual(["很長很長很長很長很長"]);
   });
 });

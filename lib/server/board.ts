@@ -19,6 +19,7 @@ import {
   deriveBoard,
   isFull,
   normalizeCourtCols,
+  normalizeCourtNames,
   normalizeCourtOrder,
   pastMatches,
   type BoardMatch,
@@ -83,6 +84,7 @@ export interface BoardState {
   // 場地卡片排列順序（場號），照球館實際位置
   courtOrder: number[];
   courtCols: number | null; // 每排幾面；null 表示依螢幕寬度自動
+  courtNames: string[] | null; // 各場地名稱（依場號）；null 表示都用「N 號場」
   // 幹部：已正取但還沒簽到的人
   notCheckedIn: { userId: string; name: string; level: number | null }[];
   serverNow: number;
@@ -171,7 +173,7 @@ export async function loadBoard(sessionId: string, access: BoardAccess): Promise
       .map((r) => ({ userId: r.userId!, name: r.nickname ?? "?", level: effectiveLevel(r.groupLevel, r.selfLevel) }));
   }
 
-  const prevLayout = s.courtOrder == null || s.courtCols == null ? await previousCourtLayout(s) : null;
+  const prevLayout = s.courtOrder == null || s.courtCols == null || s.courtNames == null ? await previousCourtLayout(s) : null;
 
   return {
     sessionId: s.id,
@@ -192,15 +194,18 @@ export async function loadBoard(sessionId: string, access: BoardAccess): Promise
     checkInOpensAt: checkInOpensAt(s.startsAt.getTime(), g.checkInOpensMinutes),
     courtOrder: normalizeCourtOrder(s.courtOrder ?? prevLayout?.order, s.courts),
     courtCols: normalizeCourtCols(s.courtCols ?? prevLayout?.cols, s.courts),
+    courtNames: normalizeCourtNames(s.courtNames ?? prevLayout?.names, s.courts),
     notCheckedIn,
     serverNow: Date.now(),
   };
 }
 
 /** 同一團、同一場館、同樣場數的上一場排法：球館的場地位置不會變，沿用就好 */
-async function previousCourtLayout(s: Session): Promise<{ order: number[] | null; cols: number | null } | null> {
+async function previousCourtLayout(
+  s: Session,
+): Promise<{ order: number[] | null; cols: number | null; names: string[] | null } | null> {
   const [prev] = await db
-    .select({ order: sessions.courtOrder, cols: sessions.courtCols })
+    .select({ order: sessions.courtOrder, cols: sessions.courtCols, names: sessions.courtNames })
     .from(sessions)
     .where(
       and(
@@ -208,7 +213,7 @@ async function previousCourtLayout(s: Session): Promise<{ order: number[] | null
         eq(sessions.venueId, s.venueId),
         eq(sessions.courts, s.courts),
         ne(sessions.id, s.id),
-        sql`(${sessions.courtOrder} is not null or ${sessions.courtCols} is not null)`,
+        sql`(${sessions.courtOrder} is not null or ${sessions.courtCols} is not null or ${sessions.courtNames} is not null)`,
       ),
     )
     .orderBy(desc(sessions.startsAt))
@@ -308,7 +313,8 @@ export type BoardOp =
   | { op: "format"; format: "doubles" | "singles" }
   | { op: "removePlayer"; playerId: string }
   | { op: "courtOrder"; order: number[] }
-  | { op: "courtCols"; cols: number | null };
+  | { op: "courtCols"; cols: number | null }
+  | { op: "courtNames"; names: string[] };
 
 const SELF_OPS = new Set(["checkIn", "setState", "removePlayer"]);
 
@@ -587,6 +593,14 @@ export async function applyBoardOp(sessionId: string, actorId: string, op: Board
       }
       case "courtOrder": {
         await tx.update(sessions).set({ courtOrder: normalizeCourtOrder(op.order, session.courts) }).where(eq(sessions.id, sessionId));
+        break;
+      }
+      case "courtNames": {
+        // 全部清空時存空陣列（不是 null），才不會又沿用上一場的名稱
+        await tx
+          .update(sessions)
+          .set({ courtNames: normalizeCourtNames(op.names, session.courts) ?? [] })
+          .where(eq(sessions.id, sessionId));
         break;
       }
       case "courtCols": {

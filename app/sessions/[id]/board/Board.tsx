@@ -19,7 +19,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { createClient } from "@supabase/supabase-js";
-import { announcement, canRemovePlayer, courtLayoutOptions, deriveBoard, describeStatus, isFull, moveCourtInOrder, type BoardMatch } from "@/lib/board/state";
+import { announcement, canRemovePlayer, courtLabel, courtLayoutOptions, deriveBoard, describeStatus, isFull, moveCourtInOrder, type BoardMatch } from "@/lib/board/state";
 import { teamSize } from "@/lib/board/suggest";
 import type { BoardOp, BoardState } from "@/lib/server/board";
 import { formatClock } from "@/lib/time";
@@ -174,6 +174,7 @@ export default function Board({
     [id, refresh],
   );
 
+  const [naming, setNaming] = useState(false);
   const setCourtCols = (cols: number | null) => {
     setBoard({ ...board, courtCols: cols });
     send({ op: "courtCols", cols });
@@ -212,7 +213,7 @@ export default function Board({
     if (!voice || !fresh.length || typeof speechSynthesis === "undefined") return;
     for (const m of fresh) {
       const names = (team: number) => m.players.filter((p) => p.team === team).sort((a, b) => a.slot - b.slot).map((p) => byId.get(p.playerId)?.name ?? "");
-      const u = new SpeechSynthesisUtterance(announcement(m.court!, names(1), names(2)));
+      const u = new SpeechSynthesisUtterance(announcement(m.court!, names(1), names(2), board.courtNames));
       u.lang = "zh-TW";
       speechSynthesis.speak(u);
     }
@@ -358,7 +359,7 @@ export default function Board({
         </div>
       ) : null;
     }
-    if (src.kind === "court") return <div className="drag-pill">{src.court} 號場</div>;
+    if (src.kind === "court") return <div className="drag-pill">{courtLabel(src.court, board.courtNames)}</div>;
     const i = view.planned.findIndex((g) => g.id === src.matchId);
     return <div className="drag-pill">{i >= 0 ? `第 ${i + 1} 組` : "這一組"}</div>;
   }
@@ -395,7 +396,7 @@ export default function Board({
               ) : (
                 me && (
                   <>
-                    <span className="chip">{describeStatus(view.status.get(me.id) ?? { kind: "queued" })}</span>
+                    <span className="chip">{describeStatus(view.status.get(me.id) ?? { kind: "queued" }, board.courtNames)}</span>
                     <div className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
                       {me.state !== "active" ? (
                         <button type="button" className="btn small" onClick={() => send({ op: "setState", playerId: me.id, state: "active" })}>
@@ -454,12 +455,12 @@ export default function Board({
         <section className="zone">
           <div className="spread">
             <h2>進行中</h2>
-            {canEdit && <span className="small muted">拖「⠿ 號場」可以照球館位置排</span>}
+            {canEdit && <span className="small muted">拖「⠿ 場地名稱」可以照球館位置排</span>}
           </div>
-          {canEdit && board.courts > 1 && (
+          {canEdit && (
             <div className="row court-layout">
-              <span className="small muted">排法（排×每排面數）</span>
-              <div className="segmented" role="group" aria-label="場地排法">
+              {board.courts > 1 && <span className="small muted">排法（排×每排面數）</span>}
+              {board.courts > 1 && <div className="segmented" role="group" aria-label="場地排法">
                 <button type="button" aria-pressed={board.courtCols == null} onClick={() => setCourtCols(null)}>
                   自動
                 </button>
@@ -468,8 +469,26 @@ export default function Board({
                     {rows}×{cols}
                   </button>
                 ))}
-              </div>
+              </div>}
+              {!naming && (
+                <button type="button" className="btn small ghost" onClick={() => setNaming(true)}>
+                  改場地名稱
+                </button>
+              )}
             </div>
+          )}
+          {canEdit && naming && (
+            <CourtNamesForm
+              courts={board.courts}
+              order={board.courtOrder}
+              names={board.courtNames}
+              onCancel={() => setNaming(false)}
+              onSave={(names) => {
+                setNaming(false);
+                setBoard({ ...board, courtNames: names.some((n) => n.trim()) ? names : null });
+                send({ op: "courtNames", names });
+              }}
+            />
           )}
           <div
             className={board.courtCols ? "courts fixed-cols" : "courts"}
@@ -486,7 +505,7 @@ export default function Board({
                   onTap={() => tapTarget({ kind: "court", court })}
                 >
                   <div className="spread">
-                    <Handle source={{ kind: "court", court }} canEdit={canEdit} label={`${court} 號場`} />
+                    <Handle source={{ kind: "court", court }} canEdit={canEdit} label={courtLabel(court, board.courtNames)} />
                     {m?.startedAt && <span className="small muted">{minutesSince(m.startedAt, now)} 分鐘</span>}
                   </div>
                   {m ? (
@@ -610,7 +629,7 @@ export default function Board({
             <summary>已結束的比賽（{finished.length}）</summary>
             <div className="stack">
               {finished.map((m) => (
-                <FinishedRow key={m.id} m={m} names={(pid) => byId.get(pid)?.name ?? "?"} canEdit={canEdit} send={send} />
+                <FinishedRow key={m.id} m={m} names={(pid) => byId.get(pid)?.name ?? "?"} courtNames={board.courtNames} canEdit={canEdit} send={send} />
               ))}
             </div>
           </details>
@@ -631,7 +650,7 @@ export default function Board({
             <div className="grow">
               <b>{selectedPlayer.name}</b>
               <div className="small muted">
-                {describeStatus(view.status.get(selectedPlayer.id) ?? { kind: "queued" })}・{games(selectedPlayer.id)} 場
+                {describeStatus(view.status.get(selectedPlayer.id) ?? { kind: "queued" }, board.courtNames)}・{games(selectedPlayer.id)} 場
                 {canEdit && "・點目標位置移動"}
               </div>
             </div>
@@ -698,14 +717,26 @@ function ScoreForm({ onSubmit, onCancel }: { onSubmit: (a: number | null, b: num
   );
 }
 
-function FinishedRow({ m, names, canEdit, send }: { m: BoardMatch; names: (id: string) => string; canEdit: boolean; send: (op: BoardOp) => void }) {
+function FinishedRow({
+  m,
+  names,
+  courtNames,
+  canEdit,
+  send,
+}: {
+  m: BoardMatch;
+  names: (id: string) => string;
+  courtNames: string[] | null;
+  canEdit: boolean;
+  send: (op: BoardOp) => void;
+}) {
   const [edit, setEdit] = useState(false);
   const team = (t: number) => m.players.filter((p) => p.team === t).map((p) => names(p.playerId)).join("、");
   return (
     <div className="card" style={{ padding: 12 }}>
       <div className="spread small">
         <span>
-          {m.court} 號場：{team(1)} 對 {team(2)}
+          {m.court != null ? courtLabel(m.court, courtNames) : ""}：{team(1)} 對 {team(2)}
         </span>
         <b>{m.scoreA != null && m.scoreB != null ? `${m.scoreA}：${m.scoreB}` : "未記比分"}</b>
       </div>
@@ -819,6 +850,69 @@ function CheckInPanel({ board, send }: { board: BoardState; send: (op: BoardOp) 
           <p className="small muted">打過比賽的人不能刪，請改成「離開」。</p>
         </details>
       )}
+    </div>
+  );
+}
+
+/** 改場地名稱：照畫面上的排列順序列出每一面場 */
+function CourtNamesForm({
+  courts,
+  order,
+  names,
+  onSave,
+  onCancel,
+}: {
+  courts: number;
+  order: number[];
+  names: string[] | null;
+  onSave: (names: string[]) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState<string[]>(() => Array.from({ length: courts }, (_, i) => names?.[i] ?? ""));
+  const fillFrom = (start: string) => {
+    const n = Number(start);
+    if (Number.isInteger(n)) setDraft(order.reduce((d, c, i) => ((d[c - 1] = String(n + i)), d), [...draft]));
+    else if (/^[a-zA-Z]$/.test(start))
+      setDraft(order.reduce((d, c, i) => ((d[c - 1] = String.fromCharCode(start.toUpperCase().charCodeAt(0) + i)), d), [...draft]));
+  };
+  return (
+    <div className="card court-names">
+      <p className="small muted">
+        照上面的排列順序填。填數字顯示「5 號場」，填英文顯示「A 場」，留空就是原本的「1 號場」。同一團、同一場館下次會自動沿用。
+      </p>
+      <div className="row">
+        <span className="small muted">一鍵填入：</span>
+        <button type="button" className="btn small secondary" onClick={() => fillFrom("1")}>1、2、3…</button>
+        <button type="button" className="btn small secondary" onClick={() => fillFrom(String(courts + 1))}>
+          {courts + 1}、{courts + 2}…
+        </button>
+        <button type="button" className="btn small secondary" onClick={() => fillFrom("A")}>A、B、C…</button>
+      </div>
+      <div className="court-names-grid">
+        {order.map((c) => (
+          <label key={c} className="field">
+            <span className="small muted">第 {order.indexOf(c) + 1} 面</span>
+            <input
+              className="input"
+              value={draft[c - 1]}
+              maxLength={10}
+              placeholder={`${c}`}
+              onChange={(e) => setDraft(draft.map((v, i) => (i === c - 1 ? e.target.value : v)))}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="row">
+        <button type="button" className="btn small" onClick={() => onSave(draft.map((v) => v.trim()))}>
+          儲存
+        </button>
+        <button type="button" className="btn small ghost" onClick={() => setDraft(draft.map(() => ""))}>
+          全部清空
+        </button>
+        <button type="button" className="btn small ghost" onClick={onCancel}>
+          取消
+        </button>
+      </div>
     </div>
   );
 }

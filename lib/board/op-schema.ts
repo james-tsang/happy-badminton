@@ -28,6 +28,7 @@ export const boardOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("autoFill") }),
   z.object({ op: z.literal("format"), format: z.enum(["doubles", "singles"]) }),
   z.object({ op: z.literal("removePlayer"), playerId: uuid }),
+  z.object({ op: z.literal("courtNames"), names: z.array(z.string().max(20)).max(50) }),
   z.object({ op: z.literal("courtCols"), cols: z.number().int().min(1).max(6).nullable() }),
   z.object({ op: z.literal("courtOrder"), order: z.array(z.number().int().min(1).max(50)).max(50) }),
 ]);

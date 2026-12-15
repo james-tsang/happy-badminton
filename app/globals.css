@@ -576,6 +576,19 @@ table.plain th {
   padding: 0 10px;
 }
 
+.court-names {
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.court-names-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 8px;
+}
+
 /* 指定每排面數時，場地卡片變窄：卡片內改成上下排（A 隊、vs、B 隊） */
 .courts.fixed-cols {
   gap: 8px;
