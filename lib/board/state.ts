@@ -140,3 +140,35 @@ export function pastMatches(matches: readonly BoardMatch[]): PastMatch[] {
 export function announcement(court: number, team1: string[], team2: string[]): string {
   return `${court} 號場：${team1.join("、")}，對${team2.join("、")}`;
 }
+
+/**
+ * 場地卡片的排列順序（照球館實際位置）。存下來的順序不合法
+ * （場數改了、重複、缺號）時，保留還有效的部分，缺的場號依序補在後面。
+ */
+export function normalizeCourtOrder(order: readonly number[] | null | undefined, courts: number): number[] {
+  const out: number[] = [];
+  for (const c of order ?? []) if (Number.isInteger(c) && c >= 1 && c <= courts && !out.includes(c)) out.push(c);
+  for (let c = 1; c <= courts; c++) if (!out.includes(c)) out.push(c);
+  return out;
+}
+
+/** 把某個場地卡片移到另一個場地卡片的位置 */
+export function moveCourtInOrder(order: readonly number[], court: number, toCourt: number): number[] {
+  const from = order.indexOf(court);
+  const to = order.indexOf(toCourt);
+  if (from < 0 || to < 0 || from === to) return [...order];
+  const next = [...order];
+  next.splice(from, 1);
+  next.splice(to, 0, court);
+  return next;
+}
+
+/** 成員自己報到的開放時間；minutes 為 null 表示隨時可以報到 */
+export function checkInOpensAt(startsAt: number, minutes: number | null | undefined): number | null {
+  return minutes == null ? null : startsAt - minutes * 60_000;
+}
+
+/** 能不能取消簽到：打過或正在打的人不能刪（比賽紀錄要保留），只能改成已離開 */
+export function canRemovePlayer(matches: readonly BoardMatch[], playerId: string): boolean {
+  return !matches.some((m) => m.status !== "planned" && m.players.some((p) => p.playerId === playerId));
+}

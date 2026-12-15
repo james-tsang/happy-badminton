@@ -123,3 +123,37 @@ describe("board op validation", () => {
     expect(boardOpSchema.safeParse({ op: "dropTable" }).success).toBe(false);
   });
 });
+
+import { canRemovePlayer, checkInOpensAt, moveCourtInOrder, normalizeCourtOrder } from "@/lib/board/state";
+
+describe("court layout order", () => {
+  it("defaults to 1..n and repairs bad saved orders", () => {
+    expect(normalizeCourtOrder(null, 3)).toEqual([1, 2, 3]);
+    expect(normalizeCourtOrder([3, 1, 2], 3)).toEqual([3, 1, 2]);
+    expect(normalizeCourtOrder([4, 2, 2, 1], 3)).toEqual([2, 1, 3]); // 4 號場沒了、2 重複、3 補在後面
+    expect(normalizeCourtOrder([2, 1], 4)).toEqual([2, 1, 3, 4]);
+  });
+  it("moves a court card to another card's position", () => {
+    expect(moveCourtInOrder([1, 2, 3, 4], 4, 1)).toEqual([4, 1, 2, 3]);
+    expect(moveCourtInOrder([1, 2, 3, 4], 1, 3)).toEqual([2, 3, 1, 4]);
+    expect(moveCourtInOrder([1, 2, 3], 2, 2)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("check-in window and removal", () => {
+  it("opens N minutes before start, or anytime", () => {
+    expect(checkInOpensAt(10 * 3_600_000, 60)).toBe(9 * 3_600_000);
+    expect(checkInOpensAt(10 * 3_600_000, null)).toBeNull();
+  });
+  it("only players without played matches can be removed", () => {
+    const m = (status: "planned" | "playing" | "finished", ids: string[]) => ({
+      id: status, status, format: "doubles" as const, court: 1, queueOrder: 1, startedAt: null, autoStarted: false, scoreA: null, scoreB: null,
+      players: ids.map((playerId, i) => ({ playerId, team: (i < 2 ? 1 : 2) as 1 | 2, slot: i % 2 })),
+    });
+    const matches = [m("planned", ["a"]), m("playing", ["b"]), m("finished", ["c"])];
+    expect(canRemovePlayer(matches, "a")).toBe(true);
+    expect(canRemovePlayer(matches, "b")).toBe(false);
+    expect(canRemovePlayer(matches, "c")).toBe(false);
+    expect(canRemovePlayer(matches, "z")).toBe(true);
+  });
+});

@@ -172,6 +172,54 @@ describe("排點流程", () => {
   });
 });
 
+describe("簽到、取消簽到與場地排法", () => {
+  it("成員自己報到要等開放時間；幹部代簽不受限", async () => {
+    // 場次在 3 小時後，報到開打前 60 分鐘才開放
+    await db.update(schema.sessions).set({ startsAt: new Date(Date.now() + 3 * 3_600_000) }).where(eq(schema.sessions.id, c.session.id));
+    await expect(op({ op: "checkIn" }, c.players[0].id)).rejects.toThrow("開放");
+    await op({ op: "checkIn", userId: c.players[0].id }); // 幹部代簽
+    await db.update(schema.groups).set({ checkInOpensMinutes: null }).where(eq(schema.groups.id, c.session.groupId));
+    await op({ op: "checkIn" }, c.players[1].id); // 設成隨時
+    const { s } = await state();
+    expect(s.players.map((p) => p.userId).sort()).toEqual([c.players[0].id, c.players[1].id].sort());
+  });
+
+  it("取消簽到：本人或幹部可以，打過比賽的人不行", async () => {
+    for (const p of c.players.slice(0, 5)) await op({ op: "checkIn", userId: p.id });
+    let { s, view } = await state();
+    const mine = s.players.find((p) => p.userId === c.players[4].id)!;
+    const other = s.players.find((p) => p.userId === c.players[3].id)!;
+    await expect(op({ op: "removePlayer", playerId: other.id }, c.players[4].id)).rejects.toThrow("自己");
+    await op({ op: "removePlayer", playerId: mine.id }, c.players[4].id);
+    const m = await db.query.groupMembers.findFirst({ where: eq(schema.groupMembers.userId, c.players[4].id) });
+    expect(m?.attendanceCount).toBe(0); // 出席次數退回
+
+    await op({ op: "autoFill" });
+    ({ view } = await state());
+    await op({ op: "start", matchId: view.planned[0].id });
+    ({ s, view } = await state());
+    const playing = view.courts[0]!.players[0].playerId;
+    await expect(op({ op: "removePlayer", playerId: playing })).rejects.toThrow("打過比賽");
+    await op({ op: "addGuest", name: "誤加的人" });
+    ({ s } = await state());
+    await op({ op: "removePlayer", playerId: s.players.find((p) => p.name === "誤加的人")!.id });
+    ({ s } = await state());
+    expect(s.players.some((p) => p.name === "誤加的人")).toBe(false);
+  });
+
+  it("場地排法會存下來，下一場同場館同場數自動沿用", async () => {
+    await db.update(schema.sessions).set({ courts: 3 }).where(eq(schema.sessions.id, c.session.id));
+    await op({ op: "courtOrder", order: [3, 1, 2] });
+    expect((await state()).s.courtOrder).toEqual([3, 1, 2]);
+
+    const next = await makeSession(c.session.groupId, c.session.venueId, { courts: 3, startsAt: new Date(Date.now() + 7 * 86_400_000) });
+    const access = await board.boardAccess(next.id, c.owner.id);
+    expect((await board.loadBoard(next.id, access)).courtOrder).toEqual([3, 1, 2]);
+    const other = await makeSession(c.session.groupId, c.session.venueId, { courts: 2 });
+    expect((await board.loadBoard(other.id, await board.boardAccess(other.id, c.owner.id))).courtOrder).toEqual([1, 2]);
+  });
+});
+
 describe("收款", () => {
   it("只列單次臨打的正取（固定成員不列入）；標記與改回都留紀錄", async () => {
     const [a, b] = c.players;

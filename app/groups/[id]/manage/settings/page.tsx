@@ -55,6 +55,17 @@ export default async function SettingsPage({ params, searchParams }: { params: P
                 <input className="input" type="number" name="boardQueueSize" min={1} max={12} defaultValue={group.boardQueueSize} />
               </label>
               <label className="field">
+                <span>成員自己報到</span>
+                <select className="input" name="checkInOpensMinutes" defaultValue={group.checkInOpensMinutes ?? ""}>
+                  <option value="15">開打前 15 分鐘開放</option>
+                  <option value="30">開打前 30 分鐘開放</option>
+                  <option value="60">開打前 1 小時開放</option>
+                  <option value="120">開打前 2 小時開放</option>
+                  <option value="">隨時都可以報到</option>
+                </select>
+                <span className="hint">幹部代為簽到不受限制</span>
+              </label>
+              <label className="field">
                 <span>排點建議模式</span>
                 <select className="input" name="suggestionMode" defaultValue={group.suggestionMode}>
                   <option value="similar">同程度：程度接近的人排在一起</option>

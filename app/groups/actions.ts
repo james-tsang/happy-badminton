@@ -87,6 +87,11 @@ export async function updateGroup(_: State, fd: FormData): Promise<State> {
         shuttleInfo: str(fd, "shuttleInfo"),
         boardQueueSize: Math.min(Math.max(int(fd, "boardQueueSize") ?? group.boardQueueSize, 1), 12),
         suggestionMode: oneOf(fd, "suggestionMode", ["similar", "balanced"] as const, group.suggestionMode),
+        // 空白＝隨時可以報到
+        checkInOpensMinutes: (() => {
+          const v = int(fd, "checkInOpensMinutes");
+          return v == null ? null : Math.min(Math.max(v, 0), 24 * 60);
+        })(),
       })
       .where(eq(groups.id, group.id));
     revalidatePath(`/groups/${group.id}`, "layout");

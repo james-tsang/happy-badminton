@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, ilike, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import {
   groupMembers,
@@ -12,12 +12,23 @@ import {
   users,
   type Session,
 } from "@/db/schema";
-import { autoStartCandidate, deriveBoard, isFull, pastMatches, type BoardMatch, type BoardPlayer } from "@/lib/board/state";
+import {
+  autoStartCandidate,
+  canRemovePlayer,
+  checkInOpensAt,
+  deriveBoard,
+  isFull,
+  normalizeCourtOrder,
+  pastMatches,
+  type BoardMatch,
+  type BoardPlayer,
+} from "@/lib/board/state";
 import { suggestGroup, teamSize } from "@/lib/board/suggest";
 import { UserError } from "@/lib/errors";
 import { effectiveLevel } from "@/lib/level";
 import { PermissionError, boardLinkValid, can, canViewBoard, type Membership } from "@/lib/permissions";
 import { normalizePersonalCode } from "@/lib/personal-code";
+import { formatClock } from "@/lib/time";
 
 export class BoardError extends UserError {}
 
@@ -66,6 +77,10 @@ export interface BoardState {
   canEdit: boolean;
   myPlayerId: string | null;
   meCanCheckIn: boolean;
+  // 成員自己報到的開放時間（ms）；null 表示隨時
+  checkInOpensAt: number | null;
+  // 場地卡片排列順序（場號），照球館實際位置
+  courtOrder: number[];
   // 幹部：已正取但還沒簽到的人
   notCheckedIn: { userId: string; name: string; level: number | null }[];
   serverNow: number;
@@ -170,9 +185,30 @@ export async function loadBoard(sessionId: string, access: BoardAccess): Promise
     canEdit: access.canEdit,
     myPlayerId: myPlayer?.id ?? null,
     meCanCheckIn: Boolean(myReg) && !myPlayer && s.status === "scheduled",
+    checkInOpensAt: checkInOpensAt(s.startsAt.getTime(), g.checkInOpensMinutes),
+    courtOrder: normalizeCourtOrder(s.courtOrder ?? (await previousCourtOrder(s)), s.courts),
     notCheckedIn,
     serverNow: Date.now(),
   };
+}
+
+/** 同一團、同一場館、同樣場數的上一場排法：球館的場地位置不會變，沿用就好 */
+async function previousCourtOrder(s: Session): Promise<number[] | null> {
+  const [prev] = await db
+    .select({ order: sessions.courtOrder })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.groupId, s.groupId),
+        eq(sessions.venueId, s.venueId),
+        eq(sessions.courts, s.courts),
+        ne(sessions.id, s.id),
+        sql`${sessions.courtOrder} is not null`,
+      ),
+    )
+    .orderBy(desc(sessions.startsAt))
+    .limit(1);
+  return prev?.order ?? null;
 }
 
 // ---------- 即時同步 ----------
@@ -263,9 +299,11 @@ export type BoardOp =
   | { op: "finish"; matchId: string; scoreA?: number | null; scoreB?: number | null }
   | { op: "score"; matchId: string; scoreA: number | null; scoreB: number | null }
   | { op: "autoFill" }
-  | { op: "format"; format: "doubles" | "singles" };
+  | { op: "format"; format: "doubles" | "singles" }
+  | { op: "removePlayer"; playerId: string }
+  | { op: "courtOrder"; order: number[] };
 
-const SELF_OPS = new Set(["checkIn", "setState"]);
+const SELF_OPS = new Set(["checkIn", "setState", "removePlayer"]);
 
 async function nextQueueOrder(tx: Tx, sessionId: string) {
   const [r] = await tx
@@ -326,6 +364,9 @@ export async function applyBoardOp(sessionId: string, actorId: string, op: Board
             where: and(eq(registrations.sessionId, sessionId), eq(registrations.userId, target), eq(registrations.status, "confirmed")),
           });
           if (!r) throw new PermissionError("你不是這一場的正取");
+          const [g] = await tx.select().from(groups).where(eq(groups.id, session.groupId));
+          const opensAt = checkInOpensAt(session.startsAt.getTime(), g.checkInOpensMinutes);
+          if (opensAt != null && Date.now() < opensAt) throw new BoardError(`報到在 ${formatClock(new Date(opensAt))} 開放`);
         }
         await checkInUser(tx, session, target);
         break;
@@ -518,6 +559,25 @@ export async function applyBoardOp(sessionId: string, actorId: string, op: Board
           ...suggestion.team1.map((id, i) => ({ matchId: m.id, sessionPlayerId: id, team: 1, slot: i })),
           ...suggestion.team2.map((id, i) => ({ matchId: m.id, sessionPlayerId: id, team: 2, slot: i })),
         ]);
+        break;
+      }
+      case "removePlayer": {
+        // 取消簽到：避免誤加人。打過比賽的人要保留紀錄，只能改成已離開
+        const [p] = await tx.select().from(sessionPlayers).where(and(eq(sessionPlayers.id, op.playerId), eq(sessionPlayers.sessionId, sessionId)));
+        if (!p) throw new BoardError("找不到這個人");
+        if (!isEditor && p.userId !== actorId) throw new PermissionError("只能取消自己的報到");
+        const { matches: ms } = await snapshot(tx, session);
+        if (!canRemovePlayer(ms, p.id)) throw new BoardError("已經打過比賽，不能刪除；請改成「離開」");
+        await tx.delete(sessionPlayers).where(eq(sessionPlayers.id, p.id)); // 預排組裡的位置會一併刪除
+        if (p.userId)
+          await tx
+            .update(groupMembers)
+            .set({ attendanceCount: sql`greatest(${groupMembers.attendanceCount} - 1, 0)` })
+            .where(and(eq(groupMembers.groupId, session.groupId), eq(groupMembers.userId, p.userId)));
+        break;
+      }
+      case "courtOrder": {
+        await tx.update(sessions).set({ courtOrder: normalizeCourtOrder(op.order, session.courts) }).where(eq(sessions.id, sessionId));
         break;
       }
       case "format": {
