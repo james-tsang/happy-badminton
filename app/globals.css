@@ -39,6 +39,11 @@ a {
   color: inherit;
 }
 
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--ink);
+}
+
 h1,
 h2,
 h3 {
@@ -514,7 +519,7 @@ table.plain th {
 /* ---------- 排點白板 ---------- */
 
 .board {
-  max-width: 1400px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 12px 16px 120px;
   display: flex;
@@ -524,23 +529,26 @@ table.plain th {
 
 .board-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.board-grid {
-  display: grid;
-  gap: 16px;
+/* 個人：報到、休息、離開（右上角） */
+.me-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 62%;
 }
 
-/* 平板橫向：三欄 */
-@media (min-width: 900px) {
-  .board-grid {
-    grid-template-columns: 1.3fr 1fr 1fr;
-    align-items: start;
-  }
+/* 預排組：手機一欄，寬螢幕自動多欄，但區塊一律由上到下 */
+.planned-list {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 }
 
 .zone {
@@ -750,4 +758,27 @@ table.plain th {
   align-items: center;
   justify-content: center;
   border: 2px solid var(--accent);
+}
+
+/* 拖曳中跟著手指的名牌／標籤 */
+.namecard.lifted {
+  width: 140px;
+  border-color: var(--ink);
+  box-shadow: 0 12px 28px rgba(43, 33, 27, 0.3);
+  transform: scale(1.05);
+  cursor: grabbing;
+}
+
+.drag-pill {
+  display: inline-flex;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 12px 28px rgba(43, 33, 27, 0.3);
+}
+
+.group-handle.dragging {
+  opacity: 0.4;
 }

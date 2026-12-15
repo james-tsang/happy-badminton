@@ -5,23 +5,32 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
+  DragOverlay,
   MouseSensor,
   TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
+  pointerWithin,
+  rectIntersection,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
+  type DragStartEvent,
 } from "@dnd-kit/core";
 import { createClient } from "@supabase/supabase-js";
-import { announcement, deriveBoard, describeStatus, isFull, type BoardMatch } from "@/lib/board/state";
+import { announcement, canRemovePlayer, deriveBoard, describeStatus, isFull, moveCourtInOrder, type BoardMatch } from "@/lib/board/state";
 import { teamSize } from "@/lib/board/suggest";
 import type { BoardOp, BoardState } from "@/lib/server/board";
+import { formatClock } from "@/lib/time";
 
 type Player = BoardState["players"][number];
 type SlotRef = { matchId: string; team: number; slot: number };
 // 拖曳來源與目標
-type Source = { kind: "player"; playerId: string; from?: SlotRef } | { kind: "group"; matchId: string };
+type Source =
+  | { kind: "player"; playerId: string; from?: SlotRef }
+  | { kind: "group"; matchId: string }
+  | { kind: "court"; court: number }; // 場地卡片本身：調整排列順序
 type Target =
   | { kind: "slot"; ref: SlotRef }
   | { kind: "pool" }
@@ -43,6 +52,17 @@ function minutesSince(ts: number, now: number) {
 }
 
 // ---------- 名牌 ----------
+
+function NameCardFace({ player, games, sub }: { player: Player; games: number; sub?: string }) {
+  return (
+    <>
+      <span className="nc-name">{player.name}</span>
+      <span className="nc-meta">
+        {player.level != null ? `${player.level}級` : "—"}・{games}場{sub ? `・${sub}` : ""}
+      </span>
+    </>
+  );
+}
 
 function NameCard({
   player,
@@ -72,10 +92,7 @@ function NameCard({
       {...(canEdit ? attributes : {})}
       aria-pressed={selected}
     >
-      <span className="nc-name">{player.name}</span>
-      <span className="nc-meta">
-        {player.level != null ? `${player.level}級` : "—"}・{games}場{sub ? `・${sub}` : ""}
-      </span>
+      <NameCardFace player={player} games={games} sub={sub} />
     </button>
   );
 }
@@ -89,10 +106,11 @@ function Drop({ target, className, children, onTap, active }: { target: Target; 
   );
 }
 
-function GroupHandle({ matchId, canEdit, label }: { matchId: string; canEdit: boolean; label: string }) {
-  const { attributes, listeners, setNodeRef } = useDraggable({ id: enc({ kind: "group", matchId } satisfies Source), disabled: !canEdit });
+/** 可拖拉的把手：整組（預排）或場地卡片 */
+function Handle({ source, canEdit, label }: { source: Source; canEdit: boolean; label: string }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: enc(source), disabled: !canEdit });
   return (
-    <span ref={setNodeRef} className="group-handle" {...(canEdit ? listeners : {})} {...(canEdit ? attributes : {})}>
+    <span ref={setNodeRef} className={`group-handle${isDragging ? " dragging" : ""}`} {...(canEdit ? listeners : {})} {...(canEdit ? attributes : {})}>
       {canEdit && <span aria-hidden>⠿ </span>}
       {label}
     </span>
@@ -112,11 +130,11 @@ export default function Board({
 }) {
   const [board, setBoard] = useState(initial);
   const [selected, setSelected] = useState<Source | null>(null);
+  const [dragging, setDragging] = useState<Source | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [voice, setVoice] = useState(false);
   const [scoring, setScoring] = useState<string | null>(null);
-  const [panel, setPanel] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const skew = useRef(initial.serverNow - Date.now());
   const id = board.sessionId;
@@ -142,8 +160,10 @@ export default function Board({
       try {
         const res = await fetch(`/api/board/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(op) });
         const data = await res.json();
-        if (!res.ok) setError(data.error ?? "操作失敗");
-        else setBoard(data as BoardState);
+        if (!res.ok) {
+          setError(data.error ?? "操作失敗");
+          refresh();
+        } else setBoard(data as BoardState);
       } catch {
         setError("網路有問題，請再試一次");
       } finally {
@@ -151,7 +171,7 @@ export default function Board({
         setSelected(null);
       }
     },
-    [id],
+    [id, refresh],
   );
 
   // 即時同步：Supabase Realtime 廣播通知重新抓；沒設定就定時輪詢
@@ -205,6 +225,13 @@ export default function Board({
   // ---------- 拖曳與點選共用的動作 ----------
 
   function act(src: Source, tgt: Target) {
+    if (src.kind === "court") {
+      if (tgt.kind !== "court" || tgt.court === src.court) return setSelected(null);
+      // 先在畫面上換好，再存起來（排法只影響顯示）
+      const order = moveCourtInOrder(board.courtOrder, src.court, tgt.court);
+      setBoard({ ...board, courtOrder: order });
+      return send({ op: "courtOrder", order });
+    }
     if (src.kind === "player") {
       if (tgt.kind === "slot") return send({ op: "move", playerId: src.playerId, from: src.from, to: { kind: "slot", ...tgt.ref } });
       if (tgt.kind === "pool") return src.from ? send({ op: "move", playerId: src.playerId, from: src.from, to: { kind: "pool" } }) : setSelected(null);
@@ -241,13 +268,37 @@ export default function Board({
     setSelected(selected?.kind === "player" && selected.playerId === src.playerId ? null : src);
   }
 
+  // 放下的位置看手指（游標）底下是什麼，而且只考慮這種東西能放的地方：
+  // 場地卡片只能放到場地卡片、整組放到場地或其他組、名牌放到格子／名牌池／空白組。
+  // 場地卡片裡有很多格子，用重疊面積判斷常會選錯。
+  const collision: CollisionDetection = (args) => {
+    const src = dec<Source>(args.active.id);
+    const fits = (t: Target | null) =>
+      !!t &&
+      (src?.kind === "court"
+        ? t.kind === "court"
+        : src?.kind === "group"
+          ? t.kind === "court" || t.kind === "group"
+          : t.kind === "slot" || t.kind === "pool" || t.kind === "newGroup");
+    const droppableContainers = args.droppableContainers.filter((c) => fits(dec<Target>(c.id)));
+    const under = pointerWithin({ ...args, droppableContainers });
+    return under.length ? under : rectIntersection({ ...args, droppableContainers });
+  };
+
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    // 手機上長按才開始拖拉，避免跟捲動衝突
-    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    // 手機：按住一下（0.15 秒）就能拖，快速滑動仍然是捲動畫面
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
   );
 
+  function onDragStart(e: DragStartEvent) {
+    setDragging(dec<Source>(e.active.id));
+    setSelected(null);
+    navigator.vibrate?.(15);
+  }
+
   function onDragEnd(e: DragEndEvent) {
+    setDragging(null);
     const src = dec<Source>(e.active.id);
     const tgt = dec<Target>(e.over?.id);
     if (src && tgt) act(src, tgt);
@@ -292,34 +343,101 @@ export default function Board({
     );
   }
 
+  function overlay(src: Source | null) {
+    if (!src) return null;
+    if (src.kind === "player") {
+      const p = byId.get(src.playerId);
+      return p ? (
+        <div className="namecard lifted">
+          <NameCardFace player={p} games={games(p.id)} />
+        </div>
+      ) : null;
+    }
+    if (src.kind === "court") return <div className="drag-pill">{src.court} 號場</div>;
+    const i = view.planned.findIndex((g) => g.id === src.matchId);
+    return <div className="drag-pill">{i >= 0 ? `第 ${i + 1} 組` : "這一組"}</div>;
+  }
+
   const finished = board.matches.filter((m) => m.status === "finished").sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
   const me = board.myPlayerId ? byId.get(board.myPlayerId) : undefined;
+  const checkInOpen = board.checkInOpensAt == null || now >= board.checkInOpensAt;
+  const removable = (pid: string) => canRemovePlayer(board.matches, pid);
 
   return (
-    <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+    <DndContext id="board-dnd" sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
       <main className="board">
         <header className="board-head">
-          <Link href={`/sessions/${id}`} className="back">
-            ‹ {board.groupName}
-          </Link>
-          <div className="row">
-            {canEdit && (
-              <div className="segmented" role="group" aria-label="單雙打">
-                <button type="button" aria-pressed={board.format === "doubles"} onClick={() => send({ op: "format", format: "doubles" })}>
-                  雙打
-                </button>
-                <button type="button" aria-pressed={board.format === "singles"} onClick={() => send({ op: "format", format: "singles" })}>
-                  單打
-                </button>
-              </div>
-            )}
-            {canEdit && (
-              <button type="button" className={voice ? "btn small" : "btn small secondary"} onClick={voice ? () => setVoice(false) : enableVoice}>
-                {voice ? "播報中" : "啟用播報"}
-              </button>
-            )}
+          <div className="stack" style={{ gap: 2 }}>
+            <Link href={`/sessions/${id}`} className="back">
+              ‹ {board.groupName}
+            </Link>
+            <span className="small muted">
+              {formatClock(new Date(board.startsAt))}–{formatClock(new Date(board.endsAt))}
+            </span>
           </div>
+
+          {/* 個人：報到、休息、離開 */}
+          {(board.meCanCheckIn || me) && (
+            <div className="me-box">
+              {board.meCanCheckIn ? (
+                checkInOpen ? (
+                  <button type="button" className="btn small" onClick={() => send({ op: "checkIn" })}>
+                    我到了，報到
+                  </button>
+                ) : (
+                  <span className="small muted">{formatClock(new Date(board.checkInOpensAt!))} 開放報到</span>
+                )
+              ) : (
+                me && (
+                  <>
+                    <span className="chip">{describeStatus(view.status.get(me.id) ?? { kind: "queued" })}</span>
+                    <div className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
+                      {me.state !== "active" ? (
+                        <button type="button" className="btn small" onClick={() => send({ op: "setState", playerId: me.id, state: "active" })}>
+                          回來了
+                        </button>
+                      ) : (
+                        <>
+                          <button type="button" className="btn small secondary" onClick={() => send({ op: "setState", playerId: me.id, state: "resting" })}>
+                            休息
+                          </button>
+                          <button type="button" className="btn small ghost" onClick={() => send({ op: "setState", playerId: me.id, state: "left" })}>
+                            離開
+                          </button>
+                        </>
+                      )}
+                      {removable(me.id) && (
+                        <button
+                          type="button"
+                          className="btn small ghost"
+                          onClick={() => window.confirm("取消報到？") && send({ op: "removePlayer", playerId: me.id })}
+                        >
+                          取消報到
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )
+              )}
+            </div>
+          )}
         </header>
+
+        {canEdit && (
+          <div className="row">
+            <div className="segmented" role="group" aria-label="單雙打">
+              <button type="button" aria-pressed={board.format === "doubles"} onClick={() => send({ op: "format", format: "doubles" })}>
+                雙打
+              </button>
+              <button type="button" aria-pressed={board.format === "singles"} onClick={() => send({ op: "format", format: "singles" })}>
+                單打
+              </button>
+            </div>
+            <button type="button" className={voice ? "btn small" : "btn small secondary"} onClick={voice ? () => setVoice(false) : enableVoice}>
+              {voice ? "播報中" : "啟用播報"}
+            </button>
+          </div>
+        )}
 
         {error && (
           <p className="notice warn" role="alert" onClick={() => setError(null)}>
@@ -327,110 +445,87 @@ export default function Board({
           </p>
         )}
 
-        {/* 自己的報到與狀態 */}
-        {(board.meCanCheckIn || me) && (
-          <section className="card soft">
-            {board.meCanCheckIn ? (
-              <button type="button" className="btn block" onClick={() => send({ op: "checkIn" })}>
-                我到了，報到
-              </button>
-            ) : (
-              me && (
-                <div className="spread">
-                  <span>
-                    我：<b>{describeStatus(view.status.get(me.id) ?? { kind: "queued" })}</b>
-                  </span>
-                  <div className="row">
-                    {me.state !== "active" ? (
-                      <button type="button" className="btn small" onClick={() => send({ op: "setState", playerId: me.id, state: "active" })}>
-                        回來了
-                      </button>
-                    ) : (
-                      <>
-                        <button type="button" className="btn small secondary" onClick={() => send({ op: "setState", playerId: me.id, state: "resting" })}>
-                          休息
-                        </button>
-                        <button type="button" className="btn small ghost" onClick={() => send({ op: "setState", playerId: me.id, state: "left" })}>
-                          離開
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )
-            )}
-          </section>
-        )}
-
-        <div className="board-grid">
-          {/* 進行中 */}
-          <section className="zone">
+        {/* 進行中：場地卡片照球館實際位置排（拖「⠿ N 號場」調整） */}
+        <section className="zone">
+          <div className="spread">
             <h2>進行中</h2>
-            <div className="courts">
-              {view.courts.map((m, i) => {
-                const court = i + 1;
-                return (
-                  <Drop key={court} target={{ kind: "court", court }} className="court" active={armed && selected?.kind === "group"} onTap={() => tapTarget({ kind: "court", court })}>
-                    <div className="spread">
-                      {m ? <GroupHandle matchId={m.id} canEdit={canEdit} label={`${court} 號場`} /> : <b>{court} 號場</b>}
-                      {m?.startedAt && <span className="small muted">{minutesSince(m.startedAt, now)} 分鐘</span>}
-                    </div>
-                    {m ? (
-                      <>
-                        {slots(m)}
-                        {canEdit &&
-                          (scoring === m.id ? (
-                            <ScoreForm
-                              onCancel={() => setScoring(null)}
-                              onSubmit={(a, b) => {
-                                setScoring(null);
-                                send({ op: "finish", matchId: m.id, scoreA: a, scoreB: b });
-                              }}
-                            />
-                          ) : (
-                            <div className="row" onClick={(e) => e.stopPropagation()}>
-                              <button type="button" className="btn small" onClick={() => setScoring(m.id)}>
-                                結束
+            {canEdit && <span className="small muted">拖「⠿ 號場」可以照球館位置排</span>}
+          </div>
+          <div className="courts">
+            {board.courtOrder.map((court) => {
+              const m = view.courts[court - 1];
+              return (
+                <Drop
+                  key={court}
+                  target={{ kind: "court", court }}
+                  className="court"
+                  active={armed && selected?.kind === "group"}
+                  onTap={() => tapTarget({ kind: "court", court })}
+                >
+                  <div className="spread">
+                    <Handle source={{ kind: "court", court }} canEdit={canEdit} label={`${court} 號場`} />
+                    {m?.startedAt && <span className="small muted">{minutesSince(m.startedAt, now)} 分鐘</span>}
+                  </div>
+                  {m ? (
+                    <>
+                      {slots(m)}
+                      {canEdit &&
+                        (scoring === m.id ? (
+                          <ScoreForm
+                            onCancel={() => setScoring(null)}
+                            onSubmit={(a, b) => {
+                              setScoring(null);
+                              send({ op: "finish", matchId: m.id, scoreA: a, scoreB: b });
+                            }}
+                          />
+                        ) : (
+                          <div className="row" onClick={(e) => e.stopPropagation()}>
+                            <button type="button" className="btn small" onClick={() => setScoring(m.id)}>
+                              結束
+                            </button>
+                            {m.autoStarted && (
+                              <button type="button" className="btn small ghost" onClick={() => send({ op: "undoAutoStart", matchId: m.id })}>
+                                撤回
                               </button>
-                              {m.autoStarted && (
-                                <button type="button" className="btn small ghost" onClick={() => send({ op: "undoAutoStart", matchId: m.id })}>
-                                  撤回
-                                </button>
-                              )}
-                              <button type="button" className="btn small ghost" onClick={() => setSelected({ kind: "group", matchId: m.id })}>
-                                換場
-                              </button>
-                            </div>
-                          ))}
-                      </>
-                    ) : (
-                      <p className="slot-empty" style={{ padding: 16 }}>
-                        空場{armed && selected?.kind === "group" ? "・點這裡上場" : ""}
-                      </p>
-                    )}
-                  </Drop>
-                );
-              })}
-            </div>
-          </section>
+                            )}
+                            <button type="button" className="btn small ghost" onClick={() => setSelected({ kind: "group", matchId: m.id })}>
+                              換場
+                            </button>
+                          </div>
+                        ))}
+                    </>
+                  ) : (
+                    <p className="slot-empty" style={{ padding: 16 }}>
+                      空場{armed && selected?.kind === "group" ? "・點這裡上場" : canEdit ? "・把預排組拖過來上場" : ""}
+                    </p>
+                  )}
+                </Drop>
+              );
+            })}
+          </div>
+        </section>
 
-          {/* 預排區 */}
-          <section className="zone">
-            <div className="spread">
-              <h2>預排區</h2>
-              <span className="small muted">建議 {board.queueSize} 組</span>
-            </div>
+        {/* 預排區 */}
+        <section className="zone">
+          <div className="spread">
+            <h2>預排區</h2>
+            <span className="small muted">建議 {board.queueSize} 組</span>
+          </div>
+          <div className="planned-list">
             {view.planned.map((m, i) => (
-              <Drop key={m.id} target={{ kind: "group", matchId: m.id }} className={`planned${i >= board.queueSize ? " extra" : ""}`} active={armed && selected?.kind === "group" && selected.matchId !== m.id} onTap={() => selected?.kind === "group" && tapTarget({ kind: "group", matchId: m.id })}>
+              <Drop
+                key={m.id}
+                target={{ kind: "group", matchId: m.id }}
+                className={`planned${i >= board.queueSize ? " extra" : ""}`}
+                active={armed && selected?.kind === "group" && selected.matchId !== m.id}
+                onTap={() => selected?.kind === "group" && tapTarget({ kind: "group", matchId: m.id })}
+              >
                 <div className="spread">
-                  <GroupHandle matchId={m.id} canEdit={canEdit} label={`第 ${i + 1} 組`} />
+                  <Handle source={{ kind: "group", matchId: m.id }} canEdit={canEdit} label={`第 ${i + 1} 組`} />
                   {canEdit && (
                     <div className="row" onClick={(e) => e.stopPropagation()}>
                       <button type="button" className="btn small" disabled={!isFull(m) || !view.courts.includes(null)} onClick={() => send({ op: "start", matchId: m.id })}>
                         上場
-                      </button>
-                      <button type="button" className="btn small ghost" aria-label="上移" disabled={i === 0} onClick={() => send({ op: "reorder", matchId: m.id, toIndex: i - 1 })}>
-                        ↑
                       </button>
                       <button type="button" className="btn small ghost" aria-label="刪除這組" onClick={() => send({ op: "deleteGroup", matchId: m.id })}>
                         ✕
@@ -441,56 +536,53 @@ export default function Board({
                 {slots(m)}
               </Drop>
             ))}
-            {canEdit && (
-              <div className="row">
-                <button type="button" className="btn" disabled={busy} onClick={() => send({ op: "autoFill" })}>
-                  自動補一組
-                </button>
-                <Drop target={{ kind: "newGroup" }} className="newgroup" active={armed && selected?.kind === "player"} onTap={() => (selected ? tapTarget({ kind: "newGroup" }) : send({ op: "newGroup" }))}>
-                  ＋ 空白組
-                </Drop>
-              </div>
-            )}
-            {!view.planned.length && !canEdit && <p className="empty">還沒有預排</p>}
-          </section>
-
-          {/* 名牌池 */}
-          <section className="zone">
-            <div className="spread">
-              <h2>名牌池</h2>
-              <span className="small muted">{view.pool.length} 人</span>
-            </div>
-            <Drop target={{ kind: "pool" }} className="pool" active={armed && selected?.kind === "player" && Boolean(selected.from)} onTap={() => tapTarget({ kind: "pool" })}>
-              {view.pool.map((p) => (
-                <NameCard
-                  key={p.id}
-                  player={p as Player}
-                  games={games(p.id)}
-                  source={{ kind: "player", playerId: p.id }}
-                  selected={selected?.kind === "player" && selected.playerId === p.id && !selected.from}
-                  canEdit={canEdit}
-                  onTap={() => tapPlayer({ kind: "player", playerId: p.id })}
-                  sub={`等${minutesSince(p.waitingSince, now)}分`}
-                />
-              ))}
-              {!view.pool.length && <p className="slot-empty">名牌池是空的</p>}
-            </Drop>
-
-            {(view.resting.length > 0 || view.left.length > 0) && (
-              <div className="stack small">
-                {view.resting.length > 0 && <p className="muted">休息：{view.resting.map((p) => p.name).join("、")}</p>}
-                {view.left.length > 0 && <p className="muted">已離開：{view.left.map((p) => p.name).join("、")}</p>}
-              </div>
-            )}
-
-            {canEdit && (
-              <button type="button" className="btn secondary" onClick={() => setPanel(!panel)}>
-                {panel ? "收起簽到" : `簽到與加人${board.notCheckedIn.length ? `（${board.notCheckedIn.length} 人未到）` : ""}`}
+          </div>
+          {canEdit && (
+            <div className="row">
+              <button type="button" className="btn" disabled={busy} onClick={() => send({ op: "autoFill" })}>
+                自動補一組
               </button>
-            )}
-            {canEdit && panel && <CheckInPanel board={board} send={send} />}
-          </section>
-        </div>
+              <Drop
+                target={{ kind: "newGroup" }}
+                className="newgroup"
+                active={armed && selected?.kind === "player"}
+                onTap={() => (selected ? tapTarget({ kind: "newGroup" }) : send({ op: "newGroup" }))}
+              >
+                ＋ 空白組
+              </Drop>
+            </div>
+          )}
+          {!view.planned.length && !canEdit && <p className="empty">還沒有預排</p>}
+        </section>
+
+        {/* 名牌池 */}
+        <section className="zone">
+          <div className="spread">
+            <h2>名牌池</h2>
+            <span className="small muted">{view.pool.length} 人</span>
+          </div>
+          <Drop target={{ kind: "pool" }} className="pool" active={armed && selected?.kind === "player" && Boolean(selected.from)} onTap={() => tapTarget({ kind: "pool" })}>
+            {view.pool.map((p) => (
+              <NameCard
+                key={p.id}
+                player={p as Player}
+                games={games(p.id)}
+                source={{ kind: "player", playerId: p.id }}
+                selected={selected?.kind === "player" && selected.playerId === p.id && !selected.from}
+                canEdit={canEdit}
+                onTap={() => tapPlayer({ kind: "player", playerId: p.id })}
+                sub={`等${minutesSince(p.waitingSince, now)}分`}
+              />
+            ))}
+            {!view.pool.length && <p className="slot-empty">名牌池是空的</p>}
+          </Drop>
+          {(view.resting.length > 0 || view.left.length > 0) && (
+            <div className="stack small">
+              {view.resting.length > 0 && <p className="muted">休息：{view.resting.map((p) => p.name).join("、")}</p>}
+              {view.left.length > 0 && <p className="muted">已離開：{view.left.map((p) => p.name).join("、")}</p>}
+            </div>
+          )}
+        </section>
 
         {finished.length > 0 && (
           <details className="advanced">
@@ -501,6 +593,14 @@ export default function Board({
               ))}
             </div>
           </details>
+        )}
+
+        {/* 幹部：簽到與加人（獨立一區） */}
+        {canEdit && (
+          <section className="zone">
+            <h2>簽到與加人</h2>
+            <CheckInPanel board={board} send={send} />
+          </section>
         )}
 
         {/* 點選名牌：看頭像與暱稱、改狀態 */}
@@ -524,6 +624,16 @@ export default function Board({
                 離開
               </button>
             )}
+            {canEdit && removable(selectedPlayer.id) && (
+              <button
+                type="button"
+                className="btn small ghost"
+                style={{ color: "var(--danger)" }}
+                onClick={() => window.confirm(`把「${selectedPlayer.name}」從名單刪除？`) && send({ op: "removePlayer", playerId: selectedPlayer.id })}
+              >
+                刪除
+              </button>
+            )}
             <button type="button" className="btn small ghost" onClick={() => setSelected(null)} aria-label="取消選擇">
               ✕
             </button>
@@ -538,6 +648,8 @@ export default function Board({
           </div>
         )}
       </main>
+      {/* 拖曳中的名牌跟著手指走 */}
+      <DragOverlay dropAnimation={null}>{overlay(dragging)}</DragOverlay>
     </DndContext>
   );
 }
@@ -610,6 +722,7 @@ function CheckInPanel({ board, send }: { board: BoardState; send: (op: BoardOp) 
     return () => clearTimeout(t);
   }, [q, board.sessionId]);
 
+  const removable = board.players.filter((p) => canRemovePlayer(board.matches, p.id));
   return (
     <div className="card stack">
       {board.notCheckedIn.length > 0 && (
@@ -664,6 +777,27 @@ function CheckInPanel({ board, send }: { board: BoardState; send: (op: BoardOp) 
           )}
         </div>
       ))}
+      {removable.length > 0 && (
+        <details>
+          <summary className="small" style={{ cursor: "pointer", minHeight: 44, display: "flex", alignItems: "center" }}>
+            加錯人了？取消簽到
+          </summary>
+          <div className="row">
+            {removable.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="chip"
+                style={{ minHeight: 36, border: 0, cursor: "pointer" }}
+                onClick={() => window.confirm(`把「${p.name}」從名單刪除？`) && send({ op: "removePlayer", playerId: p.id })}
+              >
+                {p.name} ✕
+              </button>
+            ))}
+          </div>
+          <p className="small muted">打過比賽的人不能刪，請改成「離開」。</p>
+        </details>
+      )}
     </div>
   );
 }
