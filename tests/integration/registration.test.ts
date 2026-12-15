@@ -244,6 +244,39 @@ describe("固定時段與固定成員", () => {
     expect(reset).toMatchObject({ feeType: "split", feeCourt: 1200, feeShuttle: 600, feeMale: null, feeCustomized: false });
   });
 
+  it("改收費通知已報名的人，多場合併成一則；取消報名的人不通知", async () => {
+    const now = new Date();
+    const sched = await makeSchedule(ctx.group.id, ctx.venue.id, { feeType: "flat", feeAmount: 200 });
+    await ensureSessions({ scheduleId: sched.id, now });
+    const list = (await db.select().from(schema.sessions).where(eq(schema.sessions.scheduleId, sched.id))).sort(
+      (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+    );
+    const a = await makeUser({ nickname: "甲" });
+    const b = await makeUser({ nickname: "乙" });
+    await db.insert(schema.registrations).values([
+      { sessionId: list[0].id, userId: a.id, status: "confirmed" },
+      { sessionId: list[1].id, userId: a.id, status: "waitlisted" },
+      { sessionId: list[0].id, userId: b.id, status: "cancelled" },
+    ]);
+    await db.update(schema.schedules).set({ feeAmount: 250 }).where(eq(schema.schedules.id, sched.id));
+    await syncScheduleToSessions(sched.id, now);
+    const na = (await notificationsOf(a.id)).filter((n) => n.title.startsWith("收費變更"));
+    expect(na).toHaveLength(1);
+    expect(na[0].body).toContain("臨打 $250");
+    expect(na[0].body).toContain("、");
+    expect(await notificationsOf(b.id)).toHaveLength(0);
+
+    // 收費沒變不通知
+    await syncScheduleToSessions(sched.id, now);
+    expect((await notificationsOf(a.id)).filter((n) => n.title.startsWith("收費變更"))).toHaveLength(1);
+
+    // 單場改收費也通知
+    await setSessionFee(list[0].id, { feeType: "flat", feeAmount: 400, feeMale: null, feeFemale: null, feeCourt: null, feeShuttle: null, shuttleCount: null, shuttleGrade: null, feeNote: null });
+    const latest = (await notificationsOf(a.id)).filter((n) => n.title.startsWith("收費變更"));
+    expect(latest).toHaveLength(2);
+    expect(latest.some((n) => n.body?.includes("臨打 $400"))).toBe(true);
+  });
+
   it("收費管理批次設定固定成員：新加的人佔位或改標固定，拿掉的人保留報名", async () => {
     const sched = await makeSchedule(ctx.group.id, ctx.venue.id, { capacity: 4 });
     const [a, b, c] = await Promise.all([makeUser(), makeUser(), makeUser()]);

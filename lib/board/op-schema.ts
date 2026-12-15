@@ -22,6 +22,7 @@ export const boardOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("start"), matchId: uuid, court: z.number().int().min(1).max(50).optional() }),
   z.object({ op: z.literal("moveCourt"), matchId: uuid, court: z.number().int().min(1).max(50) }),
   z.object({ op: z.literal("undoAutoStart"), matchId: uuid }),
+  z.object({ op: z.literal("backToQueue"), matchId: uuid }),
   z.object({ op: z.literal("finish"), matchId: uuid, scoreA: score.optional(), scoreB: score.optional() }),
   z.object({ op: z.literal("score"), matchId: uuid, scoreA: score, scoreB: score }),
   z.object({ op: z.literal("autoFill") }),

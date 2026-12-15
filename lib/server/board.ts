@@ -300,7 +300,8 @@ export type BoardOp =
   | { op: "reorder"; matchId: string; toIndex: number }
   | { op: "start"; matchId: string; court?: number }
   | { op: "moveCourt"; matchId: string; court: number }
-  | { op: "undoAutoStart"; matchId: string }
+  | { op: "undoAutoStart"; matchId: string } // 舊名稱，等同 backToQueue
+  | { op: "backToQueue"; matchId: string }
   | { op: "finish"; matchId: string; scoreA?: number | null; scoreB?: number | null }
   | { op: "score"; matchId: string; scoreA: number | null; scoreB: number | null }
   | { op: "autoFill" }
@@ -513,9 +514,11 @@ export async function applyBoardOp(sessionId: string, actorId: string, op: Board
         await tx.update(matches).set({ court: op.court }).where(eq(matches.id, m.id));
         break;
       }
-      case "undoAutoStart": {
+      // 不小心按到上場、或自動上場的組還沒要打：退回預排區第 1 組
+      case "undoAutoStart":
+      case "backToQueue": {
         const [m] = await tx.select().from(matches).where(and(eq(matches.id, op.matchId), eq(matches.sessionId, sessionId)));
-        if (!m || m.status !== "playing" || !m.autoStarted) throw new BoardError("這組不能撤回");
+        if (!m || m.status !== "playing") throw new BoardError("這組不在場上");
         const [first] = await tx
           .select({ min: sql<number>`coalesce(min(${matches.queueOrder}), 1)::int` })
           .from(matches)

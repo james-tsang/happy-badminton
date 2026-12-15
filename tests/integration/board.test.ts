@@ -100,6 +100,24 @@ describe("排點流程", () => {
     expect(view.planned).toHaveLength(1);
   });
 
+  it("手動上場的組也能退回預排區第 1 組，名牌與順序保留", async () => {
+    await op({ op: "autoFill" });
+    await op({ op: "autoFill" });
+    let { view } = await state();
+    const [first, second] = view.planned;
+    const members = first.players.map((p) => p.playerId).sort();
+    await op({ op: "start", matchId: second.id });
+    ({ view } = await state());
+    expect(view.courts[0]?.id).toBe(second.id);
+    await op({ op: "backToQueue", matchId: second.id });
+    ({ view } = await state());
+    expect(view.courts[0]).toBeNull();
+    expect(view.planned.map((m) => m.id)).toEqual([second.id, first.id]);
+    expect(view.planned[1].players.map((p) => p.playerId).sort()).toEqual(members);
+    expect(view.planned[0].players).toHaveLength(4);
+    await expect(op({ op: "backToQueue", matchId: second.id })).rejects.toThrow("這組不在場上");
+  });
+
   it("自動補一組不動前面各組的空位", async () => {
     await op({ op: "newGroup" });
     let { view } = await state();

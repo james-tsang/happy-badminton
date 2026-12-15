@@ -506,11 +506,9 @@ export default function Board({
                             <button type="button" className="btn small" onClick={() => setScoring(m.id)}>
                               結束
                             </button>
-                            {m.autoStarted && (
-                              <button type="button" className="btn small ghost" onClick={() => send({ op: "undoAutoStart", matchId: m.id })}>
-                                撤回
-                              </button>
-                            )}
+                            <button type="button" className="btn small ghost" onClick={() => send({ op: "backToQueue", matchId: m.id })}>
+                              退回預排
+                            </button>
                             <button type="button" className="btn small ghost" onClick={() => setSelected({ kind: "group", matchId: m.id })}>
                               換場
                             </button>
