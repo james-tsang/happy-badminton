@@ -56,7 +56,8 @@ export default function BottomNav() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               {t.icon}
             </svg>
-            {active ? <span>{t.label}</span> : <span className="sr-only">{t.label}</span>}
+            {/* 手機只顯示目前分頁的文字；寬螢幕（側邊選單）全部顯示 */}
+            <span className={active ? undefined : "nav-label"}>{t.label}</span>
           </Link>
         );
       })}

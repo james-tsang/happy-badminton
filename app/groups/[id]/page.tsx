@@ -13,7 +13,13 @@ import { groupSchedules, upcomingGroupSessions } from "@/lib/server/queries";
 import { WEEKDAYS, formatClock, formatDate } from "@/lib/time";
 import { respondTransfer } from "../actions";
 
-export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ joined?: string }> }) {
+export default async function GroupPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ joined?: string }>;
+}) {
   const { id } = await params;
   const { joined } = await searchParams;
   const me = await getCurrentUser();
@@ -36,7 +42,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   ]);
 
   return (
-    <main className="page">
+    <main className="page has-split">
       <div className="page-head">
         <Link href="/groups" className="back">
           ‹ 我的團
@@ -64,77 +70,82 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         </form>
       )}
 
-      <section className="card accent">
-        <h1>{group.name}</h1>
-        <p className="small">團主：{owner?.nickname ?? "—"}</p>
-        {group.intro && <p style={{ whiteSpace: "pre-wrap" }}>{group.intro}</p>}
-        {group.contactInfo && <p className="small">聯絡方式：{group.contactInfo}</p>}
-        {group.shuttleInfo && <p className="small">用球：{group.shuttleInfo}</p>}
-      </section>
+      <div className="split">
+        <div className="col">
+          <section className="card accent">
+            <h1>{group.name}</h1>
+            <p className="small">團主：{owner?.nickname ?? "—"}</p>
+            {group.intro && <p style={{ whiteSpace: "pre-wrap" }}>{group.intro}</p>}
+            {group.contactInfo && <p className="small">聯絡方式：{group.contactInfo}</p>}
+            {group.shuttleInfo && <p className="small">用球：{group.shuttleInfo}</p>}
+          </section>
 
-      <section className="stack">
-        <h2>固定時段</h2>
-        {scheds.map(({ schedule: s, venueName, venueAddress }) => (
-          <div key={s.id} className="card">
-            <div className="spread">
-              <h3>
-                每週{WEEKDAYS[s.weekday]} {s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}
-              </h3>
-              <span className="chip">
-                {s.courts} 面場・{s.capacity} 人
-              </span>
-            </div>
-            <p className="small">
-              {venueName}
-              {venueAddress && <span className="muted">（{venueAddress}）</span>}
-            </p>
-            <div className="row">
-              <span className="chip">程度：{formatLevelRange(s.levelMin, s.levelMax)}</span>
-              <span className="chip">{describeFee(s)}</span>
-              {s.beginnerFriendly && <span className="chip ok">新手友善</span>}
-              {s.genderFriendly && <span className="chip ok">性別友善</span>}
-            </div>
-            {s.openWeekday != null && s.openTime && (
-              <p className="small muted">
-                每週{WEEKDAYS[s.openWeekday]} {s.openTime.slice(0, 5)} 開放下一場報名
-              </p>
+          <section className="stack">
+            <h2>固定時段</h2>
+            {scheds.map(({ schedule: s, venueName, venueAddress }) => (
+              <div key={s.id} className="card">
+                <div className="spread">
+                  <h3>
+                    每週{WEEKDAYS[s.weekday]} {s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}
+                  </h3>
+                  <span className="chip">
+                    {s.courts} 面場・{s.capacity} 人
+                  </span>
+                </div>
+                <p className="small">
+                  {venueName}
+                  {venueAddress && <span className="muted">（{venueAddress}）</span>}
+                </p>
+                <div className="row">
+                  <span className="chip">程度：{formatLevelRange(s.levelMin, s.levelMax)}</span>
+                  <span className="chip">{describeFee(s)}</span>
+                  {s.beginnerFriendly && <span className="chip ok">新手友善</span>}
+                  {s.genderFriendly && <span className="chip ok">性別友善</span>}
+                </div>
+                {s.openWeekday != null && s.openTime && (
+                  <p className="small muted">
+                    每週{WEEKDAYS[s.openWeekday]} {s.openTime.slice(0, 5)} 開放下一場報名
+                  </p>
+                )}
+              </div>
+            ))}
+            {!scheds.length && <div className="card empty">還沒有固定時段</div>}
+          </section>
+        </div>
+        <div className="col">
+          <section className="stack">
+            <h2>接下來的場次</h2>
+            {upcoming.length ? (
+              <div className="list">
+                {upcoming.map((s) => {
+                  const left = s.capacity - s.confirmed;
+                  return (
+                    <Link key={s.id} href={`/sessions/${s.id}`}>
+                      <div className="grow">
+                        <div style={{ fontWeight: 700 }}>
+                          {formatDate(s.startsAt)} {formatClock(s.startsAt)}–{formatClock(s.endsAt)}
+                        </div>
+                        <div className="small muted">{s.venueName}</div>
+                      </div>
+                      {s.status === "cancelled" ? (
+                        <span className="chip">已取消</span>
+                      ) : s.registrationOpensAt && s.registrationOpensAt > new Date() ? (
+                        <span className="chip">{formatDate(s.registrationOpensAt)} 開放</span>
+                      ) : left > 0 ? (
+                        <span className="chip ok">剩 {left} 位</span>
+                      ) : (
+                        <span className="chip warn">候補 {s.waitlisted}</span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="card empty">目前沒有場次</div>
             )}
-          </div>
-        ))}
-        {!scheds.length && <div className="card empty">還沒有固定時段</div>}
-      </section>
-
-      <section className="stack">
-        <h2>接下來的場次</h2>
-        {upcoming.length ? (
-          <div className="list">
-            {upcoming.map((s) => {
-              const left = s.capacity - s.confirmed;
-              return (
-                <Link key={s.id} href={`/sessions/${s.id}`}>
-                  <div className="grow">
-                    <div style={{ fontWeight: 700 }}>
-                      {formatDate(s.startsAt)} {formatClock(s.startsAt)}–{formatClock(s.endsAt)}
-                    </div>
-                    <div className="small muted">{s.venueName}</div>
-                  </div>
-                  {s.status === "cancelled" ? (
-                    <span className="chip">已取消</span>
-                  ) : s.registrationOpensAt && s.registrationOpensAt > new Date() ? (
-                    <span className="chip">{formatDate(s.registrationOpensAt)} 開放</span>
-                  ) : left > 0 ? (
-                    <span className="chip ok">剩 {left} 位</span>
-                  ) : (
-                    <span className="chip warn">候補 {s.waitlisted}</span>
-                  )}
-                </Link>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="card empty">目前沒有場次</div>
-        )}
-      </section>
+          </section>
+        </div>
+      </div>
     </main>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
+import { useContext } from "react";
 import { useFormStatus } from "react-dom";
+import { FormPendingContext } from "./ActionForm";
 
 export default function SubmitButton({
   children,
@@ -9,7 +11,9 @@ export default function SubmitButton({
   confirm,
   ...rest
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { pendingText?: string; confirm?: string }) {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const actionPending = useContext(FormPendingContext);
+  const pending = status.pending || actionPending;
   return (
     <button
       type="submit"

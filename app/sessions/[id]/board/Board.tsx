@@ -293,8 +293,9 @@ export default function Board({
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
-    // 手機：按住一下（0.15 秒）就能拖，快速滑動仍然是捲動畫面
-    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
+    // 手機：手指一動就開始拖，不用先按住。名牌與「⠿」把手不會捲動畫面（CSS touch-action: none），
+    // 要捲動請滑名牌以外的地方；點一下（沒移動）仍是選取
+    useSensor(TouchSensor, { activationConstraint: { distance: 6 } }),
   );
 
   function onDragStart(e: DragStartEvent) {
@@ -371,7 +372,7 @@ export default function Board({
 
   return (
     <DndContext id="board-dnd" sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
-      <main className="board">
+      <main className={canEdit ? "board can-drag" : "board"}>
         <header className="board-head">
           <div className="stack" style={{ gap: 2 }}>
             <Link href={`/sessions/${id}`} className="back">

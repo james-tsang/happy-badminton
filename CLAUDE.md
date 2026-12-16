@@ -30,6 +30,7 @@ app/
   groups/[id]/manage          管理首頁、成員管理（等級、備註）、收費管理（固定成員、已繳至）、收款、團設定
   sessions/[id]               場次頁
   sessions/[id]/board         排點白板
+  help                        使用說明與更新紀錄（lib/changelog.ts）
   join/[token]                邀請連結加入
 db/                           schema、migration、seed
 lib/                          共用邏輯（遞補、排點建議、權限）
@@ -89,3 +90,4 @@ docs/SRS.md
 - 權限檢查放在伺服器端，不只在前端隱藏按鈕
 - 遞補、排點建議、權限判斷寫成可測試的函式，並寫單元測試
 - 不確定的需求先問，不要自己發明規則
+- 每次上線使用者看得到的改動：在 `lib/changelog.ts` 最上面加一筆（同一天併在同一版），並更新 `app/help/page.tsx` 使用說明中受影響的段落

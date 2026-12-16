@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LATEST_VERSION } from "@/lib/changelog";
 import { eq } from "drizzle-orm";
 import { oauthProviders } from "@/auth";
 import ActionForm from "@/components/ActionForm";
@@ -67,6 +68,13 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
         </div>
         <p className="small">幹部可以用個人代碼在排點時找到你；代碼只有你自己看得到。</p>
       </section>
+
+      <Link href="/help" className="card soft help-link">
+        <div className="spread">
+          <b>使用說明</b>
+          <span className="small muted">v{LATEST_VERSION} 更新內容 ›</span>
+        </div>
+      </Link>
 
       {me.platformRole === "super_admin" && (
         <Link href="/admin/codes" className="btn secondary">

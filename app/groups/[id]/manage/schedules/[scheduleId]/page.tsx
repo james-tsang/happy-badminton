@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import ActionForm from "@/components/ActionForm";
-import ScheduleFields from "@/components/ScheduleFields";
+import FormTabs from "@/components/FormTabs";
+import { scheduleTabs, type ScheduleDefaults } from "@/components/ScheduleFields";
 import SubmitButton from "@/components/SubmitButton";
 import { db } from "@/db";
 import { schedules, venues } from "@/db/schema";
@@ -15,7 +16,7 @@ export default async function ScheduleEditPage({ params }: { params: Promise<{ i
   const { id, scheduleId } = await params;
   await requireManage(id, "edit_schedules");
   const isNew = scheduleId === "new";
-  let defaults = {};
+  let defaults: ScheduleDefaults = {};
   if (!isNew) {
     const [row] = await db
       .select({ s: schedules, v: venues })
@@ -31,11 +32,10 @@ export default async function ScheduleEditPage({ params }: { params: Promise<{ i
         ‹ 固定時段
       </Link>
       <h1>{isNew ? "新增固定時段" : "編輯固定時段"}</h1>
-      <ActionForm action={saveSchedule}>
+      <ActionForm action={saveSchedule} className="stack">
         <input type="hidden" name="groupId" value={id} />
         {!isNew && <input type="hidden" name="scheduleId" value={scheduleId} />}
-        <ScheduleFields d={defaults} />
-        <SubmitButton className="btn block">儲存</SubmitButton>
+        <FormTabs tabs={scheduleTabs({ d: defaults })} footer={<SubmitButton className="btn">儲存</SubmitButton>} />
       </ActionForm>
     </main>
   );
